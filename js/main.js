@@ -423,9 +423,11 @@ function switchSystemTab(tabName) {
     } else if (tabName === 'agenda') {
         document.getElementById('sys-view-agenda')?.classList.remove('hidden');
         loadAgendaData();
-    } else {
+    }  else if (tabName === 'evolucao') {
+        document.getElementById('sys-view-evolucao')?.classList.remove('hidden');
+        loadEvolutionData();
+    }else {
         const titles = {
-            evolucao: 'Atendimento & Evolução Clínica',
             financeiro: 'Controle Financeiro',
             clinicas: 'Gestão de Clínicas Assinantes (SaaS)'
         };
@@ -1683,4 +1685,226 @@ async function deleteAppointment(id) {
     }
 
     await loadAgendaData();
+}
+/* ==========================================================================
+   9. MÓDULO DE PRONTUÁRIO / ATENDIMENTO & EVOLUÇÃO CLÍNICA
+   ========================================================================== */
+
+let evolutionPatientsCache = [];
+let currentEvolutionClientId = null;
+
+function showEvolutionFeedback(msg, isError = false) {
+    const el = document.getElementById('evo-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+    el.classList.remove('hidden');
+}
+
+// Filtra pacientes sob demanda por nome ou CPF para abrir o prontuário
+function filterEvolutionPatients() {
+    const sugBox = document.getElementById('evo-patient-suggestions');
+    if (!sugBox) return;
+
+    const rawQuery = (document.getElementById('evo-patient-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+        return;
+    }
+
+    const matches = evolutionPatientsCache.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+        sugBox.classList.remove('hidden');
+        return;
+    }
+
+    sugBox.innerHTML = matches.slice(0, 8).map((c) => {
+        const isAtivo = c.ativo !== false;
+        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+        return `
+            <button type="button" onclick="selectEvolutionPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
+                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
+                <span class="text-[11px] ${isAtivo ? 'text-olive' : 'text-inkMuted'} shrink-0">${isAtivo ? 'Ativo' : 'Inativo'}</span>
+            </button>
+        `;
+    }).join('');
+    sugBox.classList.remove('hidden');
+}
+
+// Carrega terapeutas e pacientes sem puxar todo o histórico de evoluções de uma vez
+async function loadEvolutionData() {
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+    const cid = currentUserProfile.clinica_id;
+
+    const [{ data: clientes }, { data: terapeutas }] = await Promise.all([
+        supabaseClient
+            .from('clients')
+            .select('id, nome, cpf, ativo, observacoes_clinicas')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('therapists')
+            .select('id, nome, ativo')
+            .eq('clinica_id', cid)
+            .order('nome')
+    ]);
+
+    evolutionPatientsCache = clientes || [];
+
+    const selTer = document.getElementById('evo-terapeuta-id');
+    if (selTer) {
+        selTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
+            (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+    }
+
+    if (currentEvolutionClientId) {
+        await selectEvolutionPatient(currentEvolutionClientId);
+    }
+}
+
+// Seleciona o paciente, carrega seus agendamentos e exibe seu histórico clínico em `evolutions`
+async function selectEvolutionPatient(clientId) {
+    if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
+
+    currentEvolutionClientId = clientId;
+    const cid = currentUserProfile.clinica_id;
+
+    const sugBox = document.getElementById('evo-patient-suggestions');
+    const searchInput = document.getElementById('evo-patient-search');
+    const pat = evolutionPatientsCache.find((c) => c.id === clientId);
+
+    if (searchInput && pat) searchInput.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+
+    const cardEl = document.getElementById('evo-selected-patient-card');
+    if (cardEl && pat) {
+        cardEl.classList.remove('hidden');
+        document.getElementById('evo-pat-nome').textContent = pat.nome;
+        const statusEl = document.getElementById('evo-pat-status');
+        if (statusEl) {
+            const isAtivo = pat.ativo !== false;
+            statusEl.textContent = isAtivo ? 'Ativo' : 'Inativo';
+            statusEl.className = `px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtivo ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-inkMuted'}`;
+        }
+        document.getElementById('evo-pat-cpf').textContent = pat.cpf ? `CPF: ${pat.cpf}` : '';
+        document.getElementById('evo-pat-obs').textContent = pat.observacoes_clinicas
+            ? `Observações gerais: ${pat.observacoes_clinicas}`
+            : 'Sem observações gerais cadastradas.';
+    }
+
+    const [{ data: apps }, { data: evolutions, error: errEvo }] = await Promise.all([
+        supabaseClient
+            .from('appointments')
+            .select('id, data_hora, modalidade, status')
+            .eq('clinica_id', cid)
+            .eq('client_id', clientId)
+            .order('data_hora', { ascending: false }),
+        supabaseClient
+            .from('evolutions')
+            .select('id, tipo_registro, descricao_clinica, orientacoes_cliente, appointment_id, created_at, therapists(nome)')
+            .eq('clinica_id', cid)
+            .eq('client_id', clientId)
+            .order('created_at', { ascending: false })
+    ]);
+
+    const selApp = document.getElementById('evo-appointment-id');
+    if (selApp) {
+        selApp.innerHTML = '<option value="">Sem vínculo específico</option>' +
+            (apps || []).map((a) => {
+                const dt = new Date(a.data_hora).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                return `<option value="${a.id}">${dt} • ${a.modalidade} (${a.status})</option>`;
+            }).join('');
+    }
+
+    const listEl = document.getElementById('lista-evolucoes');
+    if (!listEl) return;
+
+    if (errEvo) {
+        listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar histórico: ${errEvo.message}</p>`;
+        return;
+    }
+
+    if (!evolutions || evolutions.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum registro clínico encontrado para este paciente ainda.</p>';
+        return;
+    }
+
+    listEl.innerHTML = evolutions.map((ev) => {
+        const dt = new Date(ev.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        return `
+            <article class="p-4 rounded-2xl bg-cardLight/85 border border-borderWarm space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">${ev.tipo_registro}</span>
+                        <span class="text-xs font-semibold text-oliveDark">${dt}</span>
+                        ${ev.therapists?.nome ? `<span class="text-xs text-inkMuted">• Terapeuta: ${ev.therapists.nome}</span>` : ''}
+                    </div>
+                    <button type="button" onclick="deleteEvolutionItem('${ev.id}')" class="cursor-pointer px-2.5 py-1 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                        Excluir
+                    </button>
+                </div>
+                <p class="text-inkMain whitespace-pre-line">${ev.descricao_clinica}</p>
+                ${ev.orientacoes_cliente ? `<p class="text-xs text-olive font-medium pt-1 border-t border-borderWarm/60">Orientações: ${ev.orientacoes_cliente}</p>` : ''}
+            </article>
+        `;
+    }).join('');
+}
+
+// Salva um novo registro clínico na tabela `evolutions` para o paciente selecionado
+async function handleSaveEvolution(event) {
+    event.preventDefault();
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+
+    if (!currentEvolutionClientId) {
+        showEvolutionFeedback('Selecione ou busque um paciente antes de salvar o prontuário.', true);
+        return;
+    }
+
+    const { error } = await supabaseClient.from('evolutions').insert({
+        clinica_id: currentUserProfile.clinica_id,
+        client_id: currentEvolutionClientId,
+        therapist_id: document.getElementById('evo-terapeuta-id').value || null,
+        appointment_id: document.getElementById('evo-appointment-id').value || null,
+        tipo_registro: document.getElementById('evo-tipo-registro').value,
+        descricao_clinica: document.getElementById('evo-descricao-clinica').value.trim(),
+        orientacoes_cliente: document.getElementById('evo-orientacoes-cliente').value.trim() || null
+    });
+
+    if (error) {
+        showEvolutionFeedback('Erro ao salvar no prontuário: ' + error.message, true);
+        return;
+    }
+
+    document.getElementById('form-cad-evolucao').reset();
+    showEvolutionFeedback('Registro salvo no prontuário com sucesso!');
+    await selectEvolutionPatient(currentEvolutionClientId);
+}
+
+// Exclui um registro de evolução pelo ID e recarrega o histórico do paciente
+async function deleteEvolutionItem(evolutionId) {
+    if (!supabaseClient || !evolutionId) return;
+    const { error } = await supabaseClient.from('evolutions').delete().eq('id', evolutionId);
+    if (error) {
+        alert('Erro ao excluir registro: ' + error.message);
+        return;
+    }
+    if (currentEvolutionClientId) {
+        await selectEvolutionPatient(currentEvolutionClientId);
+    }
 }
