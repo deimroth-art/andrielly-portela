@@ -858,7 +858,89 @@
         <div id="lista-agenda" class="space-y-2.5 text-xs sm:text-sm">Carregando agenda...</div>
     </div>
 </div>
-                <!-- SUBTELA 4: PRÓXIMOS MÓDULOS -->
+
+                <!-- SUBTELA 5: ATENDIMENTO & EVOLUÇÃO CLÍNICA (PRONTUÁRIO) -->
+                <div id="sys-view-evolucao" class="hidden space-y-6">
+                    <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 class="font-serif text-xl font-bold text-oliveDark">Prontuário &amp; Evolução Clínica</h3>
+                                <p class="text-xs text-inkMuted">Busque o paciente por nome ou CPF para consultar ou registrar evoluções preservando o histórico.</p>
+                            </div>
+                            <input type="search" id="evo-patient-search" oninput="filterEvolutionPatients()" placeholder="Buscar paciente por nome ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+                        </div>
+
+                        <div id="evo-patient-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+
+                        <div id="evo-selected-patient-card" class="hidden p-4 rounded-2xl bg-cardLight/85 border border-borderWarm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-0.5">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <p id="evo-pat-nome" class="font-bold text-oliveDark text-sm"></p>
+                                    <span id="evo-pat-status" class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark"></span>
+                                    <span id="evo-pat-cpf" class="text-xs text-inkMuted"></span>
+                                </div>
+                                <p id="evo-pat-obs" class="text-xs text-inkMain/85"></p>
+                            </div>
+                            <button type="button" onclick="goToAgendaForClient(currentEvolutionClientId)" class="cursor-pointer px-3.5 py-2 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition self-start sm:self-center">
+                                <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar Paciente
+                            </button>
+                        </div>
+                    </div>
+
+                    <form id="form-cad-evolucao" onsubmit="handleSaveEvolution(event)" class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+                        <h4 class="font-serif text-lg font-bold text-oliveDark">Novo Registro no Prontuário</h4>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-oliveDark mb-1">Tipo de Registro *</label>
+                                <select id="evo-tipo-registro" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <option value="avaliacao">Avaliação Inicial</option>
+                                    <option value="evolucao" selected>Evolução de Atendimento</option>
+                                    <option value="reavaliacao">Reavaliação</option>
+                                    <option value="orientacao">Orientações / Conduta</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-oliveDark mb-1">Terapeuta Responsável</label>
+                                <select id="evo-terapeuta-id" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <option value="">Selecionar terapeuta...</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-oliveDark mb-1">Agendamento Vinculado (Opcional)</label>
+                                <select id="evo-appointment-id" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <option value="">Sem vínculo específico</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-oliveDark mb-1">Descrição Clínica / Evolução *</label>
+                            <textarea id="evo-descricao-clinica" rows="4" required placeholder="Descreva a avaliação, condutas realizadas, resposta clínica, padrão respiratório/motor ou evolução..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive"></textarea>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-oliveDark mb-1">Orientações ao Paciente / Família</label>
+                            <textarea id="evo-orientacoes-cliente" rows="2" placeholder="Exercícios domiciliares, cuidados posturais, sinais de alerta..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive"></textarea>
+                        </div>
+
+                        <div id="evo-feedback" class="hidden"></div>
+
+                        <button type="submit" id="evo-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
+                            <i class="fa-solid fa-notes-medical mr-1"></i> Salvar no Prontuário
+                        </button>
+                    </form>
+
+                    <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+                        <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Histórico Clínico do Paciente</h4>
+                        <div id="lista-evolucoes" class="space-y-3 text-xs sm:text-sm">
+                            Selecione ou busque um paciente acima para visualizar o histórico.
+                        </div>
+                    </div>
+                </div>
+                <!-- SUBTELA 6: PRÓXIMOS MÓDULOS -->
                 <div id="sys-view-placeholder" class="hidden p-8 rounded-2xl bg-paper/80 border border-borderWarm text-center space-y-2">
                     <h3 id="placeholder-title" class="font-serif text-2xl font-bold text-oliveDark">Módulo</h3>
                     <p class="text-xs sm:text-sm text-inkMain/80">As tabelas já estão criadas no Supabase; construiremos esta tela na próxima etapa.</p>
