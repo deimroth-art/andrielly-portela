@@ -556,6 +556,15 @@ async function loadClientSummary() {
    6. MÓDULO DE CADASTROS (CLIENTES, TERAPEUTAS E PLANOS)
    ========================================================================== */
 
+let cachedClientes = [];
+let cachedTerapeutas = [];
+let cachedPlanos = [];
+let pendingAgendaClientId = null;
+
+function onlyDigits(val) {
+    return (val || '').replace(/\D/g, '');
+}
+
 // Alterna entre as sub-abas de Clientes, Terapeutas e Planos
 function switchCadastroSubTab(subTab) {
     ['clientes', 'terapeutas', 'planos'].forEach((name) => {
@@ -580,6 +589,33 @@ function showCadastroFeedback(elId, msg, isError = false) {
         ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
         : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
     el.classList.remove('hidden');
+}
+
+// Abre a aba de Agenda já pré-selecionando o cliente escolhido
+async function goToAgendaForClient(clientId) {
+    pendingAgendaClientId = clientId || null;
+    switchSystemTab('agenda');
+    await loadAgendaData();
+    const selCli = document.getElementById('ag-cliente-id');
+    if (selCli && clientId) {
+        selCli.value = clientId;
+    }
+}
+
+// Alterna status ativo/inativo sem apagar histórico ou prontuário
+async function toggleCadastroAtivo(table, id, currentAtivo) {
+    if (!supabaseClient || !id) return;
+    const nextAtivo = !(currentAtivo !== false);
+    const { error } = await supabaseClient
+        .from(table)
+        .update({ ativo: nextAtivo })
+        .eq('id', id);
+
+    if (error) {
+        alert('Erro ao alterar status: ' + error.message);
+        return;
+    }
+    await loadCadastrosData();
 }
 
 // Vincula ou renova um plano em um cliente já cadastrado, somando as sessões sem duplicar o paciente
@@ -608,7 +644,8 @@ async function applyPlanToExistingClient(clientId, selectId) {
         .from('clients')
         .update({
             plano_id: plan.id,
-            sessoes_restantes: novasSessoes
+            sessoes_restantes: novasSessoes,
+            ativo: true
         })
         .eq('id', clientId);
 
@@ -621,7 +658,120 @@ async function applyPlanToExistingClient(clientId, selectId) {
     await loadCadastrosData();
 }
 
-// Carrega planos, terapeutas e clientes da clínica e atualiza as listas e selects
+// Filtra clientes sob demanda (não exibe a base inteira enquanto o campo estiver vazio)
+function filterClientesList() {
+    const listaClientes = document.getElementById('lista-clientes');
+    if (!listaClientes) return;
+
+    const rawQuery = (document.getElementById('cli-search-input')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Digite o nome, e-mail ou CPF do cliente para consultar o cadastro sem puxar a base inteira.</p>';
+        return;
+    }
+
+    const matches = cachedClientes.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const emailMatch = (c.email || '').toLowerCase().includes(rawQuery);
+        const cpfDigits = onlyDigits(c.cpf);
+        const cpfMatch = digitQuery.length >= 3 && cpfDigits.includes(digitQuery);
+        return nomeMatch || emailMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Nenhum cliente encontrado para essa busca.</p>';
+        return;
+    }
+
+    listaClientes.innerHTML = matches.map((c) => {
+        const isAtivo = c.ativo !== false;
+        const planOptionsHtml = '<option value="">Trocar / Renovar plano...</option>' +
+            (cachedPlanos || []).map((p) => `<option value="${p.id}">${p.nome} (+${p.qtd_sessoes} sessões)</option>`).join('');
+
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-bold text-oliveDark">${c.nome}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtivo ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-inkMuted'}">
+                            ${isAtivo ? 'Ativo' : 'Inativo'}
+                        </span>
+                        ${c.cpf ? `<span class="text-[11px] text-inkMuted">CPF: ${c.cpf}</span>` : ''}
+                    </div>
+                    <p class="text-xs text-inkMuted">${c.email} ${c.telefone ? '• ' + c.telefone : ''}</p>
+                    <p class="text-xs text-olive font-medium mt-0.5">
+                        Plano: ${c.plans?.nome || 'Sem plano / Avulso'} • Terapeuta: ${c.therapists?.nome || 'Não definido'} • Sessões: ${c.sessoes_restantes ?? 0}
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                    <select id="cli-renew-plan-${c.id}" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
+                        ${planOptionsHtml}
+                    </select>
+                    <button type="button" onclick="applyPlanToExistingClient('${c.id}', 'cli-renew-plan-${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
+                        Aplicar Plano
+                    </button>
+                    <button type="button" onclick="goToAgendaForClient('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+                        <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar
+                    </button>
+                    <button type="button" onclick="toggleCadastroAtivo('clients', '${c.id}', ${isAtivo})" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                        ${isAtivo ? 'Inativar' : 'Reativar'}
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Filtra terapeutas sob demanda para evitar carregar a equipe inteira aberta
+function filterTerapeutasList() {
+    const listaTerapeutas = document.getElementById('lista-terapeutas');
+    if (!listaTerapeutas) return;
+
+    const rawQuery = (document.getElementById('ter-search-input')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Digite o nome, CREFITO ou CPF do terapeuta para consultar o cadastro.</p>';
+        return;
+    }
+
+    const matches = cachedTerapeutas.filter((t) => {
+        const nomeMatch = (t.nome || '').toLowerCase().includes(rawQuery);
+        const crefitoMatch = (t.crefito || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 3 && onlyDigits(t.cpf).includes(digitQuery);
+        return nomeMatch || crefitoMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Nenhum terapeuta encontrado para essa busca.</p>';
+        return;
+    }
+
+    listaTerapeutas.innerHTML = matches.map((t) => {
+        const isAtivo = t.ativo !== false;
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-bold text-oliveDark">${t.nome}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtivo ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-inkMuted'}">
+                            ${isAtivo ? 'Ativo' : 'Inativo'}
+                        </span>
+                        ${t.is_adm ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">ADM</span>' : ''}
+                        ${t.cpf ? `<span class="text-[11px] text-inkMuted">CPF: ${t.cpf}</span>` : ''}
+                    </div>
+                    <p class="text-xs text-inkMuted">${t.email} ${t.crefito ? '• CREFITO: ' + t.crefito : ''} ${t.especialidades ? '• ' + t.especialidades : ''}</p>
+                </div>
+                <button type="button" onclick="toggleCadastroAtivo('therapists', '${t.id}', ${isAtivo})" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal self-start sm:self-center">
+                    ${isAtivo ? 'Inativar' : 'Reativar'}
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+// Carrega planos, terapeutas e clientes da clínica, atualiza contadores e filtra listas
 async function loadCadastrosData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
     const cid = currentUserProfile.clinica_id;
@@ -634,19 +784,20 @@ async function loadCadastrosData() {
         .order('nome');
 
     if (errPlanos) console.error('Erro ao carregar planos:', errPlanos);
+    cachedPlanos = planos || [];
 
     const listaPlanos = document.getElementById('lista-planos');
     const selectPlano = document.getElementById('cli-plano-id');
 
     if (selectPlano) {
         selectPlano.innerHTML = '<option value="">Sem plano / Avulso</option>' +
-            (planos || []).map((p) => `<option value="${p.id}">${p.nome} (${p.modalidade.toUpperCase()} - R$ ${Number(p.valor).toFixed(2)})</option>`).join('');
+            cachedPlanos.map((p) => `<option value="${p.id}">${p.nome} (${p.modalidade.toUpperCase()} - R$ ${Number(p.valor).toFixed(2)})</option>`).join('');
     }
 
     if (listaPlanos) {
-        listaPlanos.innerHTML = (!planos || planos.length === 0)
+        listaPlanos.innerHTML = cachedPlanos.length === 0
             ? '<p class="text-xs text-inkMuted">Nenhum plano cadastrado.</p>'
-            : planos.map((p) => `
+            : cachedPlanos.map((p) => `
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
                     <div>
                         <span class="text-[11px] font-bold uppercase text-olive">${p.modalidade} • ${p.periodicidade}</span>
@@ -660,7 +811,7 @@ async function loadCadastrosData() {
             `).join('');
     }
 
-    // 2. Terapeutas
+    // 2. Terapeutas (resumo + select + busca sob demanda)
     const { data: terapeutas, error: errTer } = await supabaseClient
         .from('therapists')
         .select('*')
@@ -668,35 +819,29 @@ async function loadCadastrosData() {
         .order('nome');
 
     if (errTer) console.error('Erro ao carregar terapeutas:', errTer);
+    cachedTerapeutas = terapeutas || [];
 
-    const listaTerapeutas = document.getElementById('lista-terapeutas');
+    const terTotal = cachedTerapeutas.length;
+    const terAtivos = cachedTerapeutas.filter((t) => t.ativo !== false).length;
+    const terInativos = terTotal - terAtivos;
+
+    const terStatTotal = document.getElementById('ter-stat-total');
+    const terStatAtivos = document.getElementById('ter-stat-ativos');
+    const terStatInativos = document.getElementById('ter-stat-inativos');
+    if (terStatTotal) terStatTotal.textContent = terTotal;
+    if (terStatAtivos) terStatAtivos.textContent = terAtivos;
+    if (terStatInativos) terStatInativos.textContent = terInativos;
+
     const selectTerapeuta = document.getElementById('cli-terapeuta-id');
-
     if (selectTerapeuta) {
         selectTerapeuta.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
-            (terapeutas || []).map((t) => `<option value="${t.id}">${t.nome}${t.crefito ? ' (' + t.crefito + ')' : ''}</option>`).join('');
+            cachedTerapeutas
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}${t.crefito ? ' (' + t.crefito + ')' : ''}</option>`).join('');
     }
+    filterTerapeutasList();
 
-    if (listaTerapeutas) {
-        listaTerapeutas.innerHTML = (!terapeutas || terapeutas.length === 0)
-            ? '<p class="text-xs text-inkMuted">Nenhum terapeuta cadastrado.</p>'
-            : terapeutas.map((t) => `
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <p class="font-bold text-oliveDark">${t.nome}</p>
-                            ${t.is_adm ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">ADM</span>' : ''}
-                        </div>
-                        <p class="text-xs text-inkMuted">${t.email} ${t.crefito ? '• CREFITO: ' + t.crefito : ''} ${t.especialidades ? '• ' + t.especialidades : ''}</p>
-                    </div>
-                    <button type="button" onclick="deleteCadastroItem('therapists', '${t.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal self-start sm:self-center">
-                        Excluir
-                    </button>
-                </div>
-            `).join('');
-    }
-
-    // 3. Clientes (com ação direta para trocar/renovar plano sem criar novo cadastro)
+    // 3. Clientes (resumo + busca sob demanda)
     const { data: clientes, error: errCli } = await supabaseClient
         .from('clients')
         .select('*, plans(nome), therapists(nome)')
@@ -704,39 +849,24 @@ async function loadCadastrosData() {
         .order('nome');
 
     if (errCli) console.error('Erro ao carregar clientes:', errCli);
+    cachedClientes = clientes || [];
 
-    const listaClientes = document.getElementById('lista-clientes');
-    if (listaClientes) {
-        listaClientes.innerHTML = (!clientes || clientes.length === 0)
-            ? '<p class="text-xs text-inkMuted">Nenhum cliente cadastrado.</p>'
-            : clientes.map((c) => {
-                const planOptionsHtml = '<option value="">Trocar / Renovar plano...</option>' +
-                    (planos || []).map((p) => `<option value="${p.id}">${p.nome} (+${p.qtd_sessoes} sessões)</option>`).join('');
+    const cliTotal = cachedClientes.length;
+    const cliAtivos = cachedClientes.filter((c) => c.ativo !== false);
+    const cliComPlano = cliAtivos.filter((c) => Boolean(c.plano_id)).length;
+    const cliSemPlano = cliAtivos.filter((c) => !c.plano_id).length;
+    const cliInativos = cliTotal - cliAtivos.length;
 
-                return `
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
-                        <div>
-                            <p class="font-bold text-oliveDark">${c.nome}</p>
-                            <p class="text-xs text-inkMuted">${c.email} ${c.telefone ? '• ' + c.telefone : ''}</p>
-                            <p class="text-xs text-olive font-medium mt-0.5">
-                                Plano: ${c.plans?.nome || 'Avulso'} • Terapeuta: ${c.therapists?.nome || 'Não definido'} • Sessões: ${c.sessoes_restantes}
-                            </p>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
-                            <select id="cli-renew-plan-${c.id}" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
-                                ${planOptionsHtml}
-                            </select>
-                            <button type="button" onclick="applyPlanToExistingClient('${c.id}', 'cli-renew-plan-${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
-                                Aplicar Plano
-                            </button>
-                            <button type="button" onclick="deleteCadastroItem('clients', '${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal">
-                                Excluir
-                            </button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-    }
+    const cliStatTotal = document.getElementById('cli-stat-total');
+    const cliStatComPlano = document.getElementById('cli-stat-com-plano');
+    const cliStatSemPlano = document.getElementById('cli-stat-sem-plano');
+    const cliStatInativos = document.getElementById('cli-stat-inativos');
+    if (cliStatTotal) cliStatTotal.textContent = cliTotal;
+    if (cliStatComPlano) cliStatComPlano.textContent = cliComPlano;
+    if (cliStatSemPlano) cliStatSemPlano.textContent = cliSemPlano;
+    if (cliStatInativos) cliStatInativos.textContent = cliInativos;
+
+    filterClientesList();
 }
 
 // Insere um novo plano/pacote na tabela `plans`
@@ -770,16 +900,25 @@ async function handleSaveTherapist(event) {
 
     const email = document.getElementById('ter-email').value.trim().toLowerCase();
     const isAdm = document.getElementById('ter-is-adm').checked;
+    const cpf = document.getElementById('ter-cpf')?.value.trim() || null;
 
-    const { error } = await supabaseClient.from('therapists').insert({
+    const payload = {
         clinica_id: currentUserProfile.clinica_id,
         nome: document.getElementById('ter-nome').value.trim(),
         email,
         telefone: document.getElementById('ter-telefone').value.trim() || null,
         crefito: document.getElementById('ter-crefito').value.trim() || null,
         especialidades: document.getElementById('ter-especialidades').value.trim() || null,
-        is_adm: isAdm
-    });
+        is_adm: isAdm,
+        ativo: true
+    };
+    if (cpf) payload.cpf = cpf;
+
+    let { error } = await supabaseClient.from('therapists').insert(payload);
+    if (error && cpf && error.message?.includes('cpf')) {
+        delete payload.cpf;
+        ({ error } = await supabaseClient.from('therapists').insert(payload));
+    }
 
     if (error) {
         showCadastroFeedback('ter-feedback', 'Erro ao salvar terapeuta: ' + error.message, true);
@@ -804,8 +943,9 @@ async function handleSaveClient(event) {
 
     const planoId = document.getElementById('cli-plano-id').value || null;
     const terapeutaId = document.getElementById('cli-terapeuta-id').value || null;
+    const cpf = document.getElementById('cli-cpf')?.value.trim() || null;
 
-    const { error } = await supabaseClient.from('clients').insert({
+    const payload = {
         clinica_id: currentUserProfile.clinica_id,
         nome: document.getElementById('cli-nome').value.trim(),
         email: document.getElementById('cli-email').value.trim().toLowerCase(),
@@ -814,8 +954,16 @@ async function handleSaveClient(event) {
         terapeuta_id: terapeutaId,
         sessoes_restantes: Number(document.getElementById('cli-sessoes').value) || 0,
         endereco: document.getElementById('cli-endereco').value.trim() || null,
-        observacoes_clinicas: document.getElementById('cli-obs').value.trim() || null
-    });
+        observacoes_clinicas: document.getElementById('cli-obs').value.trim() || null,
+        ativo: true
+    };
+    if (cpf) payload.cpf = cpf;
+
+    let { error } = await supabaseClient.from('clients').insert(payload);
+    if (error && cpf && error.message?.includes('cpf')) {
+        delete payload.cpf;
+        ({ error } = await supabaseClient.from('clients').insert(payload));
+    }
 
     if (error) {
         showCadastroFeedback('cli-feedback', 'Erro ao salvar cliente: ' + error.message, true);
@@ -1064,8 +1212,39 @@ async function loadPublicPosts() {
    8. MÓDULO DE AGENDA E CONTROLE DE SESSÕES / REPOSIÇÕES
    ========================================================================== */
 
-// Cache em memória do status anterior de cada agendamento para evitar descontos ou estornos duplicados
 let agendaStatusCache = {};
+let agendaClientesCache = [];
+
+// Filtra o select de clientes da agenda sem alterar o valor selecionado
+function filterAgendaClients() {
+    const selCli = document.getElementById('ag-cliente-id');
+    if (!selCli) return;
+
+    const prevValue = pendingAgendaClientId || selCli.value;
+    const rawQuery = (document.getElementById('ag-cliente-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    const filtered = !rawQuery
+        ? agendaClientesCache
+        : agendaClientesCache.filter((c) => {
+            const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+            const cpfMatch = digitQuery.length >= 3 && onlyDigits(c.cpf).includes(digitQuery);
+            return nomeMatch || cpfMatch;
+        });
+
+    selCli.innerHTML = '<option value="">Selecione um cliente...</option>' +
+        filtered.map((c) => {
+            const rep = Number(c.creditos_reposicao ?? 0);
+            const repLabel = rep > 0 ? ` • ${rep} reposição` : '';
+            const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+            return `<option value="${c.id}">${c.nome}${cpfLabel} (${c.sessoes_restantes ?? 0} sessões${repLabel})</option>`;
+        }).join('');
+
+    if (prevValue) {
+        selCli.value = prevValue;
+        pendingAgendaClientId = null;
+    }
+}
 
 // Carrega clientes, terapeutas e horários agendados (com filtro por modalidade)
 async function loadAgendaData() {
@@ -1075,30 +1254,25 @@ async function loadAgendaData() {
     const [{ data: clientes }, { data: terapeutas }] = await Promise.all([
         supabaseClient
             .from('clients')
-            .select('id, nome, sessoes_restantes, creditos_reposicao')
+            .select('*')
             .eq('clinica_id', cid)
             .order('nome'),
         supabaseClient
             .from('therapists')
-            .select('id, nome')
+            .select('id, nome, ativo')
             .eq('clinica_id', cid)
             .order('nome')
     ]);
 
-    const selCli = document.getElementById('ag-cliente-id');
-    if (selCli) {
-        selCli.innerHTML = '<option value="">Selecione um cliente...</option>' +
-            (clientes || []).map((c) => {
-                const rep = Number(c.creditos_reposicao ?? 0);
-                const repLabel = rep > 0 ? ` • ${rep} reposição` : '';
-                return `<option value="${c.id}">${c.nome} (${c.sessoes_restantes ?? 0} sessões${repLabel})</option>`;
-            }).join('');
-    }
+    agendaClientesCache = (clientes || []).filter((c) => c.ativo !== false);
+    filterAgendaClients();
 
     const selTer = document.getElementById('ag-terapeuta-id');
     if (selTer) {
         selTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
-            (terapeutas || []).map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+            (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
     }
 
     let query = supabaseClient
@@ -1187,12 +1361,10 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     let sessoes = Number(client.sessoes_restantes ?? 0);
     let reposicoes = Number(client.creditos_reposicao ?? 0);
 
-    // 1. Devolve 1 sessão caso o status anterior já tenha consumido saldo
     if (oldStatus === 'realizado' || oldStatus === 'falta_sem_aviso') {
         sessoes += 1;
     }
 
-    // 2. Desconta 1 sessão ou crédito de reposição conforme o novo status
     if (newStatus === 'realizado') {
         if (sessoes > 0) {
             sessoes -= 1;
