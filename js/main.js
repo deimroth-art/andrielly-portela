@@ -407,11 +407,11 @@ function exitSystemToPublicSite() {
 
 // Alterna entre as subtelas internas do sistema e carrega os dados da respectiva tela
 function switchSystemTab(tabName) {
-    ['dashboard', 'posts', 'cadastros', 'agenda', 'placeholder', 'evolucao'].forEach((view) => {
+    ['dashboard', 'posts', 'cadastros', 'agenda', 'evolucao', 'financeiro', 'placeholder'].forEach((view) => {
         document.getElementById(`sys-view-${view}`)?.classList.add('hidden');
     });
 
-   if (tabName === 'dashboard') {
+    if (tabName === 'dashboard') {
         resetSystemViewsState();
         document.getElementById('sys-view-dashboard')?.classList.remove('hidden');
     } else if (tabName === 'posts') {
@@ -424,11 +424,15 @@ function switchSystemTab(tabName) {
     } else if (tabName === 'agenda') {
         document.getElementById('sys-view-agenda')?.classList.remove('hidden');
         loadAgendaData();
-    }  else if (tabName === 'evolucao') {
+    } else if (tabName === 'evolucao') {
         document.getElementById('sys-view-evolucao')?.classList.remove('hidden');
         loadEvolutionData();
-    }else {
+    } else if (tabName === 'financeiro') {
+        document.getElementById('sys-view-financeiro')?.classList.remove('hidden');
+        loadFinanceiroData();
+    } else {
         const titles = {
+            evolucao: 'Atendimento & Evolução Clínica',
             financeiro: 'Controle Financeiro',
             clinicas: 'Gestão de Clínicas Assinantes (SaaS)'
         };
@@ -1925,6 +1929,301 @@ async function deleteEvolutionItem(evolutionId) {
         await selectEvolutionPatient(currentEvolutionClientId);
     }
 }
+/* ==========================================================================
+   10. MÓDULO FINANCEIRO (`payments`)
+   ========================================================================== */
+
+let financeiroPatientsCache = [];
+let financeiroPlansCache = [];
+let financeiroPaymentsCache = [];
+
+function formatCurrencyBRL(value) {
+    const num = Number(value || 0);
+    return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function showFinanceiroFeedback(msg, isError = false) {
+    const el = document.getElementById('fin-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+    el.classList.remove('hidden');
+}
+
+function filterFinanceiroPatients() {
+    const sugBox = document.getElementById('fin-cliente-suggestions');
+    const hiddenId = document.getElementById('fin-client-id');
+    if (!sugBox) return;
+
+    if (hiddenId) hiddenId.value = '';
+    const rawQuery = (document.getElementById('fin-cliente-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+        return;
+    }
+
+    const matches = financeiroPatientsCache.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+        sugBox.classList.remove('hidden');
+        return;
+    }
+
+    sugBox.innerHTML = matches.slice(0, 8).map((c) => {
+        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+        return `
+            <button type="button" onclick="selectFinanceiroPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
+                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
+                <span class="text-[11px] text-inkMuted shrink-0">${c.ativo === false ? 'Inativo' : 'Ativo'}</span>
+            </button>
+        `;
+    }).join('');
+    sugBox.classList.remove('hidden');
+}
+
+function selectFinanceiroPatient(clientId) {
+    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
+    const searchInput = document.getElementById('fin-cliente-search');
+    const hiddenId = document.getElementById('fin-client-id');
+    const sugBox = document.getElementById('fin-cliente-suggestions');
+    const planSelect = document.getElementById('fin-plan-id');
+
+    if (hiddenId) hiddenId.value = clientId;
+    if (searchInput && pat) searchInput.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+    if (planSelect && pat?.plano_id) {
+        planSelect.value = pat.plano_id;
+        onFinanceiroPlanChange();
+    }
+}
+
+function onFinanceiroPlanChange() {
+    const planId = document.getElementById('fin-plan-id')?.value;
+    if (!planId) return;
+    const plan = financeiroPlansCache.find((p) => p.id === planId);
+    if (!plan) return;
+
+    const descInput = document.getElementById('fin-descricao');
+    const valInput = document.getElementById('fin-valor');
+    if (descInput && !descInput.value.trim()) {
+        descInput.value = `Plano ${plan.nome}`;
+    }
+    if (valInput && plan.valor != null) {
+        valInput.value = Number(plan.valor).toFixed(2);
+    }
+}
+
+function updateFinanceiroSummary(payments) {
+    const list = payments || [];
+    let aReceber = 0;
+    let recebido = 0;
+    let abertos = 0;
+
+    list.forEach((item) => {
+        const valor = Number(item.valor || 0);
+        if (item.status === 'pago') {
+            recebido += valor;
+        } else {
+            aReceber += valor;
+            abertos += 1;
+        }
+    });
+
+    const elReceber = document.getElementById('fin-stat-areceber');
+    const elRecebido = document.getElementById('fin-stat-recebido');
+    const elAbertos = document.getElementById('fin-stat-abertos');
+
+    if (elReceber) elReceber.textContent = formatCurrencyBRL(aReceber);
+    if (elRecebido) elRecebido.textContent = formatCurrencyBRL(recebido);
+    if (elAbertos) elAbertos.textContent = String(abertos);
+}
+
+function renderFinanceiroList() {
+    const listEl = document.getElementById('lista-financeiro');
+    if (!listEl) return;
+
+    const statusFilter = document.getElementById('fin-filter-status')?.value || 'all';
+    const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    const filtered = financeiroPaymentsCache.filter((item) => {
+        if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+        if (!rawQuery) return true;
+
+        const nome = (item.clients?.nome || '').toLowerCase();
+        const desc = (item.descricao || '').toLowerCase();
+        const cpf = onlyDigits(item.clients?.cpf);
+        const nomeMatch = nome.includes(rawQuery) || desc.includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && cpf.includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum lançamento financeiro encontrado para o filtro selecionado.</p>';
+        return;
+    }
+
+    const statusLabels = {
+        pendente: 'Pendente',
+        atrasado: 'Atrasado',
+        pago: 'Pago'
+    };
+
+    listEl.innerHTML = filtered.map((item) => {
+        const isPago = item.status === 'pago';
+        const venc = item.data_vencimento ? new Date(item.data_vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-';
+        const pag = item.data_pagamento ? new Date(item.data_pagamento + 'T00:00:00').toLocaleDateString('pt-BR') : null;
+
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/85 border border-borderWarm">
+                <div class="space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-bold text-oliveDark">${item.clients?.nome || 'Paciente'}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isPago ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'}">
+                            ${statusLabels[item.status] || item.status}
+                        </span>
+                        <span class="text-xs font-bold text-olive">${formatCurrencyBRL(item.valor)}</span>
+                    </div>
+                    <p class="text-xs text-inkMain/90">${item.descricao}${item.plans?.nome ? ' • Plano: ' + item.plans.nome : ''}</p>
+                    <p class="text-xs text-inkMuted">
+                        Vencimento: ${venc}${pag ? ' • Pago em: ' + pag : ''}${item.forma_pagamento ? ' • ' + item.forma_pagamento : ''}${item.comprovante_info ? ' • ' + item.comprovante_info : ''}
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 self-start sm:self-center">
+                    ${!isPago ? `
+                        <button type="button" onclick="markPaymentAsPaid('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
+                            Marcar Pago
+                        </button>
+                    ` : ''}
+                    <button type="button" onclick="deletePaymentItem('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                        Excluir
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadFinanceiroData() {
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+    const cid = currentUserProfile.clinica_id;
+
+    const [{ data: clientes }, { data: planos }, { data: pagamentos, error: errPay }] = await Promise.all([
+        supabaseClient
+            .from('clients')
+            .select('id, nome, cpf, ativo, plano_id')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('plans')
+            .select('id, nome, valor, ativo')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('payments')
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at, clients(nome, cpf), plans(nome)')
+            .eq('clinica_id', cid)
+            .order('data_vencimento', { ascending: false })
+    ]);
+
+    financeiroPatientsCache = clientes || [];
+    financeiroPlansCache = (planos || []).filter((p) => p.ativo !== false);
+
+    const planSelect = document.getElementById('fin-plan-id');
+    if (planSelect) {
+        planSelect.innerHTML = '<option value="">Avulso / Sem plano</option>' +
+            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${formatCurrencyBRL(p.valor)})</option>`).join('');
+    }
+
+    if (errPay) {
+        const listEl = document.getElementById('lista-financeiro');
+        if (listEl) listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar lançamentos: ${errPay.message}</p>`;
+        return;
+    }
+
+    financeiroPaymentsCache = pagamentos || [];
+    updateFinanceiroSummary(financeiroPaymentsCache);
+    renderFinanceiroList();
+}
+
+async function handleSavePayment(event) {
+    event.preventDefault();
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+
+    const clientId = document.getElementById('fin-client-id')?.value;
+    if (!clientId) {
+        showFinanceiroFeedback('Selecione um paciente da lista de busca antes de salvar.', true);
+        return;
+    }
+
+    const statusVal = document.getElementById('fin-status')?.value || 'pendente';
+    const dataPagInput = document.getElementById('fin-data-pagamento')?.value || null;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    const { error } = await supabaseClient.from('payments').insert({
+        clinica_id: currentUserProfile.clinica_id,
+        client_id: clientId,
+        plan_id: document.getElementById('fin-plan-id')?.value || null,
+        descricao: document.getElementById('fin-descricao')?.value.trim(),
+        valor: Number(document.getElementById('fin-valor')?.value || 0),
+        data_vencimento: document.getElementById('fin-data-vencimento')?.value,
+        data_pagamento: statusVal === 'pago' ? (dataPagInput || hojeIso) : dataPagInput,
+        forma_pagamento: document.getElementById('fin-forma-pagamento')?.value || null,
+        status: statusVal,
+        comprovante_info: document.getElementById('fin-comprovante-info')?.value.trim() || null
+    });
+
+    if (error) {
+        showFinanceiroFeedback('Erro ao salvar lançamento: ' + error.message, true);
+        return;
+    }
+
+    document.getElementById('form-cad-financeiro')?.reset();
+    document.getElementById('fin-client-id').value = '';
+    showFinanceiroFeedback('Lançamento financeiro salvo com sucesso!');
+    await loadFinanceiroData();
+}
+
+async function markPaymentAsPaid(paymentId) {
+    if (!supabaseClient || !paymentId) return;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    const { error } = await supabaseClient
+        .from('payments')
+        .update({ status: 'pago', data_pagamento: hojeIso })
+        .eq('id', paymentId);
+
+    if (error) {
+        alert('Erro ao atualizar pagamento: ' + error.message);
+        return;
+    }
+
+    await loadFinanceiroData();
+}
+
+async function deletePaymentItem(paymentId) {
+    if (!supabaseClient || !paymentId) return;
+    const { error } = await supabaseClient.from('payments').delete().eq('id', paymentId);
+    if (error) {
+        alert('Erro ao excluir lançamento: ' + error.message);
+        return;
+    }
+    await loadFinanceiroData();
+}
+
 
 // Limpa formulários, buscas, seleções e estados temporários ao voltar para o Início
 function resetSystemViewsState() {
@@ -1980,3 +2279,19 @@ function resetSystemViewsState() {
         listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
     }
 }
+// 4. Financeiro (limpa formulário, busca, sugestões e filtros)
+    document.getElementById('form-cad-financeiro')?.reset();
+    document.getElementById('fin-feedback')?.classList.add('hidden');
+    const finClientId = document.getElementById('fin-client-id');
+    if (finClientId) finClientId.value = '';
+    const finSearch = document.getElementById('fin-cliente-search');
+    if (finSearch) finSearch.value = '';
+    const finSug = document.getElementById('fin-cliente-suggestions');
+    if (finSug) {
+        finSug.innerHTML = '';
+        finSug.classList.add('hidden');
+    }
+    const finListSearch = document.getElementById('fin-list-search');
+    if (finListSearch) finListSearch.value = '';
+    const finFilterStatus = document.getElementById('fin-filter-status');
+    if (finFilterStatus) finFilterStatus.value = 'all';
