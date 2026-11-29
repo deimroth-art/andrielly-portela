@@ -1703,7 +1703,7 @@ function showEvolutionFeedback(msg, isError = false) {
     el.classList.remove('hidden');
 }
 
-// Filtra pacientes sob demanda por nome ou CPF para abrir o prontuário
+// Filtra apenas pacientes ativos sob demanda por nome ou CPF para abrir o prontuário
 function filterEvolutionPatients() {
     const sugBox = document.getElementById('evo-patient-suggestions');
     if (!sugBox) return;
@@ -1717,32 +1717,33 @@ function filterEvolutionPatients() {
         return;
     }
 
-    const matches = evolutionPatientsCache.filter((c) => {
+    const activePatients = evolutionPatientsCache.filter((c) => c.ativo !== false);
+
+    const matches = activePatients.filter((c) => {
         const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
         const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
         return nomeMatch || cpfMatch;
     });
 
     if (matches.length === 0) {
-        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente ativo encontrado.</div>';
         sugBox.classList.remove('hidden');
         return;
     }
 
     sugBox.innerHTML = matches.slice(0, 8).map((c) => {
-        const isAtivo = c.ativo !== false;
         const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
         return `
             <button type="button" onclick="selectEvolutionPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
                 <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
-                <span class="text-[11px] ${isAtivo ? 'text-olive' : 'text-inkMuted'} shrink-0">${isAtivo ? 'Ativo' : 'Inativo'}</span>
+                <span class="text-[11px] text-olive shrink-0">Ativo</span>
             </button>
         `;
     }).join('');
     sugBox.classList.remove('hidden');
 }
 
-// Carrega terapeutas e pacientes sem puxar todo o histórico de evoluções de uma vez
+// Carrega terapeutas e pacientes ativos sem puxar todo o histórico de evoluções de uma vez
 async function loadEvolutionData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
     const cid = currentUserProfile.clinica_id;
@@ -1752,6 +1753,7 @@ async function loadEvolutionData() {
             .from('clients')
             .select('id, nome, cpf, ativo, observacoes_clinicas')
             .eq('clinica_id', cid)
+            .neq('ativo', false)
             .order('nome'),
         supabaseClient
             .from('therapists')
@@ -1760,7 +1762,7 @@ async function loadEvolutionData() {
             .order('nome')
     ]);
 
-    evolutionPatientsCache = clientes || [];
+    evolutionPatientsCache = (clientes || []).filter((c) => c.ativo !== false);
 
     const selTer = document.getElementById('evo-terapeuta-id');
     if (selTer) {
@@ -1771,11 +1773,19 @@ async function loadEvolutionData() {
     }
 
     if (currentEvolutionClientId) {
-        await selectEvolutionPatient(currentEvolutionClientId);
+        const stillActive = evolutionPatientsCache.some((c) => c.id === currentEvolutionClientId);
+        if (stillActive) {
+            await selectEvolutionPatient(currentEvolutionClientId);
+        } else {
+            currentEvolutionClientId = null;
+            document.getElementById('evo-selected-patient-card')?.classList.add('hidden');
+            const listEl = document.getElementById('lista-evolucoes');
+            if (listEl) listEl.innerHTML = 'Selecione ou busque um paciente ativo acima para visualizar o histórico.';
+        }
     }
 }
 
-// Seleciona o paciente, carrega seus agendamentos e exibe seu histórico clínico em `evolutions`
+// Seleciona o paciente ativo, carrega seus agendamentos e exibe seu histórico clínico em `evolutions`
 async function selectEvolutionPatient(clientId) {
     if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
 
@@ -1798,9 +1808,8 @@ async function selectEvolutionPatient(clientId) {
         document.getElementById('evo-pat-nome').textContent = pat.nome;
         const statusEl = document.getElementById('evo-pat-status');
         if (statusEl) {
-            const isAtivo = pat.ativo !== false;
-            statusEl.textContent = isAtivo ? 'Ativo' : 'Inativo';
-            statusEl.className = `px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtivo ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-inkMuted'}`;
+            statusEl.textContent = 'Ativo';
+            statusEl.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark';
         }
         document.getElementById('evo-pat-cpf').textContent = pat.cpf ? `CPF: ${pat.cpf}` : '';
         document.getElementById('evo-pat-obs').textContent = pat.observacoes_clinicas
@@ -1845,13 +1854,20 @@ async function selectEvolutionPatient(clientId) {
         return;
     }
 
+    const tipoLabels = {
+        avaliacao_inicial: 'Avaliação Inicial',
+        evolucao: 'Evolução de Atendimento',
+        alta: 'Alta / Encerramento'
+    };
+
     listEl.innerHTML = evolutions.map((ev) => {
         const dt = new Date(ev.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        const tipoTexto = tipoLabels[ev.tipo_registro] || ev.tipo_registro;
         return `
             <article class="p-4 rounded-2xl bg-cardLight/85 border border-borderWarm space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">${ev.tipo_registro}</span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">${tipoTexto}</span>
                         <span class="text-xs font-semibold text-oliveDark">${dt}</span>
                         ${ev.therapists?.nome ? `<span class="text-xs text-inkMuted">• Terapeuta: ${ev.therapists.nome}</span>` : ''}
                     </div>
