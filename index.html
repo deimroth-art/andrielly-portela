@@ -634,22 +634,22 @@
             </div>
 
             <div id="cli-summary-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                <button type="button" id="cli-filter-btn-all" onclick="setClienteSummaryFilter('all')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Total cadastrados</span>
                     <strong id="cli-stat-total" class="text-base text-oliveDark">0</strong>
-                </div>
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                </button>
+                <button type="button" id="cli-filter-btn-ativo_com_plano" onclick="setClienteSummaryFilter('ativo_com_plano')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Ativos com plano</span>
                     <strong id="cli-stat-com-plano" class="text-base text-olive">0</strong>
-                </div>
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                </button>
+                <button type="button" id="cli-filter-btn-ativo_sem_plano" onclick="setClienteSummaryFilter('ativo_sem_plano')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Ativos sem plano</span>
                     <strong id="cli-stat-sem-plano" class="text-base text-oliveDark">0</strong>
-                </div>
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                </button>
+                <button type="button" id="cli-filter-btn-inativo" onclick="setClienteSummaryFilter('inativo')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Inativos</span>
                     <strong id="cli-stat-inativos" class="text-base text-inkMuted">0</strong>
-                </div>
+                </button>
             </div>
 
             <div id="lista-clientes" class="space-y-2.5 text-xs sm:text-sm">Digite um nome ou CPF para buscar ou clique em um contador.</div>
@@ -712,20 +712,20 @@
             </div>
 
             <div id="ter-summary-panel" class="grid grid-cols-3 gap-2.5 text-xs">
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                <button type="button" id="ter-filter-btn-all" onclick="setTerapeutaSummaryFilter('all')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Total cadastrados</span>
                     <strong id="ter-stat-total" class="text-base text-oliveDark">0</strong>
-                </div>
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                </button>
+                <button type="button" id="ter-filter-btn-ativo" onclick="setTerapeutaSummaryFilter('ativo')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Ativos</span>
                     <strong id="ter-stat-ativos" class="text-base text-olive">0</strong>
-                </div>
-                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                </button>
+                <button type="button" id="ter-filter-btn-inativo" onclick="setTerapeutaSummaryFilter('inativo')" class="cursor-pointer text-left p-3 rounded-xl bg-cardLight/80 hover:bg-blush/50 border border-borderWarm transition">
                     <span class="text-inkMuted block">Inativos</span>
                     <strong id="ter-stat-inativos" class="text-base text-inkMuted">0</strong>
-                </div>
+                </button>
             </div>
-
+            
             <div id="lista-terapeutas" class="space-y-2.5 text-xs sm:text-sm">Digite um nome ou CREFITO para consultar o cadastro.</div>
         </div>
     </div>
