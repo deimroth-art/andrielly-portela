@@ -560,6 +560,8 @@ let cachedClientes = [];
 let cachedTerapeutas = [];
 let cachedPlanos = [];
 let pendingAgendaClientId = null;
+let editingClientId = null;
+let editingTherapistId = null;
 
 function onlyDigits(val) {
     return (val || '').replace(/\D/g, '');
@@ -589,6 +591,75 @@ function showCadastroFeedback(elId, msg, isError = false) {
         ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
         : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
     el.classList.remove('hidden');
+}
+
+// Cancela o modo de edição de cliente ou terapeuta e limpa o formulário
+function cancelCadastroEdit(type) {
+    if (type === 'client') {
+        editingClientId = null;
+        document.getElementById('form-cad-cliente')?.reset();
+        const titleEl = document.querySelector('#form-cad-cliente h3');
+        if (titleEl) titleEl.textContent = 'Cadastrar Novo Cliente / Paciente';
+        const submitBtn = document.getElementById('cli-submit-btn');
+        if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Salvar Cliente';
+        document.getElementById('cli-cancel-edit-btn')?.classList.add('hidden');
+    } else if (type === 'therapist') {
+        editingTherapistId = null;
+        document.getElementById('form-cad-terapeuta')?.reset();
+        const titleEl = document.querySelector('#form-cad-terapeuta h3');
+        if (titleEl) titleEl.textContent = 'Cadastrar Terapeuta';
+        const submitBtn = document.getElementById('ter-submit-btn');
+        if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Salvar Terapeuta';
+        document.getElementById('ter-cancel-edit-btn')?.classList.add('hidden');
+    }
+}
+
+// Preenche o formulário de clientes com os dados existentes para edição
+function startEditClient(clientId) {
+    const cli = cachedClientes.find((c) => c.id === clientId);
+    if (!cli) return;
+
+    editingClientId = cli.id;
+    document.getElementById('cli-nome').value = cli.nome || '';
+    document.getElementById('cli-email').value = cli.email || '';
+    document.getElementById('cli-telefone').value = cli.telefone || '';
+    if (document.getElementById('cli-cpf')) document.getElementById('cli-cpf').value = cli.cpf || '';
+    document.getElementById('cli-plano-id').value = cli.plano_id || '';
+    document.getElementById('cli-terapeuta-id').value = cli.terapeuta_id || '';
+    document.getElementById('cli-sessoes').value = cli.sessoes_restantes ?? 0;
+    document.getElementById('cli-endereco').value = cli.endereco || '';
+    document.getElementById('cli-obs').value = cli.observacoes_clinicas || '';
+
+    const titleEl = document.querySelector('#form-cad-cliente h3');
+    if (titleEl) titleEl.textContent = `Editando Cliente: ${cli.nome}`;
+    const submitBtn = document.getElementById('cli-submit-btn');
+    if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-1"></i> Atualizar Cliente';
+    document.getElementById('cli-cancel-edit-btn')?.classList.remove('hidden');
+
+    document.getElementById('form-cad-cliente')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Preenche o formulário de terapeutas com os dados existentes para edição
+function startEditTherapist(therapistId) {
+    const ter = cachedTerapeutas.find((t) => t.id === therapistId);
+    if (!ter) return;
+
+    editingTherapistId = ter.id;
+    document.getElementById('ter-nome').value = ter.nome || '';
+    document.getElementById('ter-email').value = ter.email || '';
+    document.getElementById('ter-telefone').value = ter.telefone || '';
+    if (document.getElementById('ter-cpf')) document.getElementById('ter-cpf').value = ter.cpf || '';
+    document.getElementById('ter-crefito').value = ter.crefito || '';
+    document.getElementById('ter-especialidades').value = ter.especialidades || '';
+    document.getElementById('ter-is-adm').checked = Boolean(ter.is_adm);
+
+    const titleEl = document.querySelector('#form-cad-terapeuta h3');
+    if (titleEl) titleEl.textContent = `Editando Terapeuta: ${ter.nome}`;
+    const submitBtn = document.getElementById('ter-submit-btn');
+    if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-1"></i> Atualizar Terapeuta';
+    document.getElementById('ter-cancel-edit-btn')?.classList.remove('hidden');
+
+    document.getElementById('form-cad-terapeuta')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Abre a aba de Agenda já pré-selecionando o cliente escolhido
@@ -714,6 +785,9 @@ function filterClientesList() {
                     <button type="button" onclick="goToAgendaForClient('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
                         <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar
                     </button>
+                    <button type="button" onclick="startEditClient('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+                        <i class="fa-solid fa-pen mr-1"></i> Editar
+                    </button>
                     <button type="button" onclick="toggleCadastroAtivo('clients', '${c.id}', ${isAtivo})" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
                         ${isAtivo ? 'Inativar' : 'Reativar'}
                     </button>
@@ -763,9 +837,14 @@ function filterTerapeutasList() {
                     </div>
                     <p class="text-xs text-inkMuted">${t.email} ${t.crefito ? '• CREFITO: ' + t.crefito : ''} ${t.especialidades ? '• ' + t.especialidades : ''}</p>
                 </div>
-                <button type="button" onclick="toggleCadastroAtivo('therapists', '${t.id}', ${isAtivo})" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal self-start sm:self-center">
-                    ${isAtivo ? 'Inativar' : 'Reativar'}
-                </button>
+                <div class="flex items-center gap-2 self-start sm:self-center">
+                    <button type="button" onclick="startEditTherapist('${t.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+                        <i class="fa-solid fa-pen mr-1"></i> Editar
+                    </button>
+                    <button type="button" onclick="toggleCadastroAtivo('therapists', '${t.id}', ${isAtivo})" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal">
+                        ${isAtivo ? 'Inativar' : 'Reativar'}
+                    </button>
+                </div>
             </div>
         `;
     }).join('');
@@ -893,7 +972,7 @@ async function handleSavePlan(event) {
     loadCadastrosData();
 }
 
-// Insere um novo terapeuta e sincroniza permissão ADM no perfil correspondente
+// Insere ou atualiza um terapeuta e sincroniza permissão ADM no perfil correspondente
 async function handleSaveTherapist(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -909,19 +988,28 @@ async function handleSaveTherapist(event) {
         telefone: document.getElementById('ter-telefone').value.trim() || null,
         crefito: document.getElementById('ter-crefito').value.trim() || null,
         especialidades: document.getElementById('ter-especialidades').value.trim() || null,
-        is_adm: isAdm,
-        ativo: true
+        is_adm: isAdm
     };
+    if (!editingTherapistId) payload.ativo = true;
     if (cpf) payload.cpf = cpf;
 
-    let { error } = await supabaseClient.from('therapists').insert(payload);
-    if (error && cpf && error.message?.includes('cpf')) {
-        delete payload.cpf;
-        ({ error } = await supabaseClient.from('therapists').insert(payload));
+    let result;
+    if (editingTherapistId) {
+        result = await supabaseClient.from('therapists').update(payload).eq('id', editingTherapistId);
+        if (result.error && cpf && result.error.message?.includes('cpf')) {
+            delete payload.cpf;
+            result = await supabaseClient.from('therapists').update(payload).eq('id', editingTherapistId);
+        }
+    } else {
+        result = await supabaseClient.from('therapists').insert(payload);
+        if (result.error && cpf && result.error.message?.includes('cpf')) {
+            delete payload.cpf;
+            result = await supabaseClient.from('therapists').insert(payload);
+        }
     }
 
-    if (error) {
-        showCadastroFeedback('ter-feedback', 'Erro ao salvar terapeuta: ' + error.message, true);
+    if (result.error) {
+        showCadastroFeedback('ter-feedback', 'Erro ao salvar terapeuta: ' + result.error.message, true);
         return;
     }
 
@@ -931,12 +1019,13 @@ async function handleSaveTherapist(event) {
         .eq('email', email)
         .neq('tipo_perfil', 'super_adm');
 
-    document.getElementById('form-cad-terapeuta').reset();
-    showCadastroFeedback('ter-feedback', 'Terapeuta cadastrado com sucesso!');
+    const wasEditing = Boolean(editingTherapistId);
+    cancelCadastroEdit('therapist');
+    showCadastroFeedback('ter-feedback', wasEditing ? 'Terapeuta atualizado com sucesso!' : 'Terapeuta cadastrado com sucesso!');
     loadCadastrosData();
 }
 
-// Insere um novo cliente na tabela `clients`
+// Insere ou atualiza um cliente na tabela `clients`
 async function handleSaveClient(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -954,24 +1043,34 @@ async function handleSaveClient(event) {
         terapeuta_id: terapeutaId,
         sessoes_restantes: Number(document.getElementById('cli-sessoes').value) || 0,
         endereco: document.getElementById('cli-endereco').value.trim() || null,
-        observacoes_clinicas: document.getElementById('cli-obs').value.trim() || null,
-        ativo: true
+        observacoes_clinicas: document.getElementById('cli-obs').value.trim() || null
     };
+    if (!editingClientId) payload.ativo = true;
     if (cpf) payload.cpf = cpf;
 
-    let { error } = await supabaseClient.from('clients').insert(payload);
-    if (error && cpf && error.message?.includes('cpf')) {
-        delete payload.cpf;
-        ({ error } = await supabaseClient.from('clients').insert(payload));
+    let result;
+    if (editingClientId) {
+        result = await supabaseClient.from('clients').update(payload).eq('id', editingClientId);
+        if (result.error && cpf && result.error.message?.includes('cpf')) {
+            delete payload.cpf;
+            result = await supabaseClient.from('clients').update(payload).eq('id', editingClientId);
+        }
+    } else {
+        result = await supabaseClient.from('clients').insert(payload);
+        if (result.error && cpf && result.error.message?.includes('cpf')) {
+            delete payload.cpf;
+            result = await supabaseClient.from('clients').insert(payload);
+        }
     }
 
-    if (error) {
-        showCadastroFeedback('cli-feedback', 'Erro ao salvar cliente: ' + error.message, true);
+    if (result.error) {
+        showCadastroFeedback('cli-feedback', 'Erro ao salvar cliente: ' + result.error.message, true);
         return;
     }
 
-    document.getElementById('form-cad-cliente').reset();
-    showCadastroFeedback('cli-feedback', 'Cliente cadastrado com sucesso!');
+    const wasEditing = Boolean(editingClientId);
+    cancelCadastroEdit('client');
+    showCadastroFeedback('cli-feedback', wasEditing ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!');
     loadCadastrosData();
 }
 
@@ -981,7 +1080,6 @@ async function deleteCadastroItem(table, id) {
     await supabaseClient.from(table).delete().eq('id', id);
     loadCadastrosData();
 }
-
 
 /* ==========================================================================
    7. GESTÃO DE POSTS E CONTEÚDOS (VITRINE PÚBLICA E VALIDADE DE 90 DIAS)
