@@ -573,7 +573,7 @@
     </div>
 
     <!-- SUB-ABA A: CLIENTES -->
-    <div id="cad-sub-clientes" class="space-y-6">
+    <div id="cad-sub-clientes" class="hidden space-y-6">
         <form id="form-cad-cliente" onsubmit="handleSaveClient(event)" class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
             <h3 class="font-serif text-xl font-bold text-oliveDark">Cadastrar Novo Cliente / Paciente</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -588,6 +588,10 @@
                 <div>
                     <label class="block text-xs font-semibold text-oliveDark mb-1">Telefone / WhatsApp</label>
                     <input type="tel" id="cli-telefone" placeholder="(41) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-oliveDark mb-1">CPF <span class="font-normal text-inkMuted">(opcional / conferência)</span></label>
+                    <input type="text" id="cli-cpf" placeholder="000.000.000-00" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-oliveDark mb-1">Plano Vinculado</label>
@@ -605,8 +609,6 @@
                     <label class="block text-xs font-semibold text-oliveDark mb-1">Sessões Iniciais Disponíveis</label>
                     <input type="number" id="cli-sessoes" min="0" value="0" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                 </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-semibold text-oliveDark mb-1">Endereço (para Homecare / Cadastro)</label>
                     <input type="text" id="cli-endereco" placeholder="Rua, número, bairro, cidade" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
@@ -622,9 +624,32 @@
             </button>
         </form>
 
-        <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm">
-            <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark mb-4">Clientes Cadastrados</h4>
-            <div id="lista-clientes" class="space-y-2.5 text-xs sm:text-sm">Carregando...</div>
+        <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Resumo &amp; Consulta de Clientes</h4>
+                <input type="search" id="cli-search-input" oninput="filterClientesList()" placeholder="Buscar por nome, e-mail ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div id="cli-summary-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Total cadastrados</span>
+                    <strong id="cli-stat-total" class="text-base text-oliveDark">0</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Ativos com plano</span>
+                    <strong id="cli-stat-com-plano" class="text-base text-olive">0</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Ativos sem plano</span>
+                    <strong id="cli-stat-sem-plano" class="text-base text-oliveDark">0</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Inativos</span>
+                    <strong id="cli-stat-inativos" class="text-base text-inkMuted">0</strong>
+                </div>
+            </div>
+
+            <div id="lista-clientes" class="space-y-2.5 text-xs sm:text-sm">Digite um nome ou CPF para buscar ou clique em um contador.</div>
         </div>
     </div>
 
@@ -646,12 +671,16 @@
                     <input type="tel" id="ter-telefone" placeholder="(41) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                 </div>
                 <div>
+                    <label class="block text-xs font-semibold text-oliveDark mb-1">CPF <span class="font-normal text-inkMuted">(opcional)</span></label>
+                    <input type="text" id="ter-cpf" placeholder="000.000.000-00" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                </div>
+                <div>
                     <label class="block text-xs font-semibold text-oliveDark mb-1">CREFITO</label>
                     <input type="text" id="ter-crefito" placeholder="Ex.: 123456-F" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                 </div>
-                <div class="sm:col-span-2">
+                <div>
                     <label class="block text-xs font-semibold text-oliveDark mb-1">Especialidades</label>
-                    <input type="text" id="ter-especialidades" placeholder="Ex.: Pilates, Fisioterapia Neonatal, Bobath" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                    <input type="text" id="ter-especialidades" placeholder="Ex.: Pilates, Neonatal, Bobath" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                 </div>
             </div>
 
@@ -670,12 +699,31 @@
             </div>
         </form>
 
-        <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm">
-            <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark mb-4">Equipe de Terapeutas</h4>
-            <div id="lista-terapeutas" class="space-y-2.5 text-xs sm:text-sm">Carregando...</div>
+        <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Resumo &amp; Consulta de Terapeutas</h4>
+                <input type="search" id="ter-search-input" oninput="filterTerapeutasList()" placeholder="Buscar por nome, CREFITO ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div id="ter-summary-panel" class="grid grid-cols-3 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Total cadastrados</span>
+                    <strong id="ter-stat-total" class="text-base text-oliveDark">0</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Ativos</span>
+                    <strong id="ter-stat-ativos" class="text-base text-olive">0</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                    <span class="text-inkMuted block">Inativos</span>
+                    <strong id="ter-stat-inativos" class="text-base text-inkMuted">0</strong>
+                </div>
+            </div>
+
+            <div id="lista-terapeutas" class="space-y-2.5 text-xs sm:text-sm">Digite um nome ou CREFITO para consultar o cadastro.</div>
         </div>
     </div>
-
+    
     <!-- SUB-ABA C: PLANOS -->
     <div id="cad-sub-planos" class="hidden space-y-6">
         <form id="form-cad-plano" onsubmit="handleSavePlan(event)" class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
@@ -736,6 +784,13 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
                 <label class="block text-xs font-semibold text-oliveDark mb-1">Cliente / Paciente *</label>
+                <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Cliente / Paciente *</label>
+                <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" placeholder="Filtrar paciente por nome ou CPF..." class="w-full mb-1.5 px-3 py-1.5 rounded-xl bg-paper/90 border border-borderWarm text-xs focus:outline-none focus:border-olive">
+                <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                    <option value="">Carregando clientes...</option>
+                </select>
+            </div>
                 <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                     <option value="">Carregando clientes...</option>
                 </select>
