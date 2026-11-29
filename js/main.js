@@ -746,7 +746,7 @@ function filterClientesList() {
         const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
         const emailMatch = (c.email || '').toLowerCase().includes(rawQuery);
         const cpfDigits = onlyDigits(c.cpf);
-        const cpfMatch = digitQuery.length >= 3 && cpfDigits.includes(digitQuery);
+        const cpfMatch = digitQuery.length >= 1 && cpfDigits.includes(digitQuery);
         return nomeMatch || emailMatch || cpfMatch;
     });
 
@@ -796,7 +796,6 @@ function filterClientesList() {
         `;
     }).join('');
 }
-
 // Filtra terapeutas sob demanda para evitar carregar a equipe inteira aberta
 function filterTerapeutasList() {
     const listaTerapeutas = document.getElementById('lista-terapeutas');
@@ -813,7 +812,7 @@ function filterTerapeutasList() {
     const matches = cachedTerapeutas.filter((t) => {
         const nomeMatch = (t.nome || '').toLowerCase().includes(rawQuery);
         const crefitoMatch = (t.crefito || '').toLowerCase().includes(rawQuery);
-        const cpfMatch = digitQuery.length >= 3 && onlyDigits(t.cpf).includes(digitQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(t.cpf).includes(digitQuery);
         return nomeMatch || crefitoMatch || cpfMatch;
     });
 
@@ -849,7 +848,6 @@ function filterTerapeutasList() {
         `;
     }).join('');
 }
-
 // Carrega planos, terapeutas e clientes da clínica, atualiza contadores e filtra listas
 async function loadCadastrosData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -1313,9 +1311,25 @@ async function loadPublicPosts() {
 let agendaStatusCache = {};
 let agendaClientesCache = [];
 
-// Filtra o select de clientes da agenda sem alterar o valor selecionado
+// Seleciona o paciente na agenda ao clicar na sugestão exibida enquanto digita
+function selectAgendaClientSuggestion(clientId) {
+    const selCli = document.getElementById('ag-cliente-id');
+    const sugBox = document.getElementById('ag-cliente-suggestions');
+    const searchInput = document.getElementById('ag-cliente-search');
+    const cli = agendaClientesCache.find((c) => c.id === clientId);
+
+    if (selCli) selCli.value = clientId;
+    if (searchInput && cli) searchInput.value = cli.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+}
+
+// Filtra o select de clientes da agenda e exibe a lista conforme digita nome ou CPF
 function filterAgendaClients() {
     const selCli = document.getElementById('ag-cliente-id');
+    const sugBox = document.getElementById('ag-cliente-suggestions');
     if (!selCli) return;
 
     const prevValue = pendingAgendaClientId || selCli.value;
@@ -1326,7 +1340,7 @@ function filterAgendaClients() {
         ? agendaClientesCache
         : agendaClientesCache.filter((c) => {
             const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
-            const cpfMatch = digitQuery.length >= 3 && onlyDigits(c.cpf).includes(digitQuery);
+            const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
             return nomeMatch || cpfMatch;
         });
 
@@ -1338,7 +1352,30 @@ function filterAgendaClients() {
             return `<option value="${c.id}">${c.nome}${cpfLabel} (${c.sessoes_restantes ?? 0} sessões${repLabel})</option>`;
         }).join('');
 
-    if (prevValue) {
+    if (sugBox) {
+        if (!rawQuery) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        } else if (filtered.length === 0) {
+            sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+            sugBox.classList.remove('hidden');
+        } else {
+            sugBox.innerHTML = filtered.slice(0, 8).map((c) => {
+                const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+                return `
+                    <button type="button" onclick="selectAgendaClientSuggestion('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
+                        <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
+                        <span class="text-[11px] text-olive shrink-0">${c.sessoes_restantes ?? 0} sess.</span>
+                    </button>
+                `;
+            }).join('');
+            sugBox.classList.remove('hidden');
+        }
+    }
+
+    if (rawQuery && filtered.length > 0 && !pendingAgendaClientId) {
+        selCli.value = filtered[0].id;
+    } else if (prevValue) {
         selCli.value = prevValue;
         pendingAgendaClientId = null;
     }
