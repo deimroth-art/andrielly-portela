@@ -563,6 +563,32 @@ let pendingAgendaClientId = null;
 let editingClientId = null;
 let editingTherapistId = null;
 
+let activeClienteSummaryFilter = null; // 'all' | 'ativo_com_plano' | 'ativo_sem_plano' | 'inativo' | null
+let activeTerapeutaSummaryFilter = null; // 'all' | 'ativo' | 'inativo' | null
+
+function highlightSummaryCard(prefix, keys, activeKey) {
+    keys.forEach((key) => {
+        const btn = document.getElementById(`${prefix}-filter-btn-${key}`);
+        if (!btn) return;
+        const isSelected = key === activeKey;
+        btn.classList.toggle('ring-2', isSelected);
+        btn.classList.toggle('ring-olive', isSelected);
+        btn.classList.toggle('bg-blush/55', isSelected);
+    });
+}
+
+function setClienteSummaryFilter(filterKey) {
+    activeClienteSummaryFilter = activeClienteSummaryFilter === filterKey ? null : filterKey;
+    highlightSummaryCard('cli', ['all', 'ativo_com_plano', 'ativo_sem_plano', 'inativo'], activeClienteSummaryFilter);
+    filterClientesList();
+}
+
+function setTerapeutaSummaryFilter(filterKey) {
+    activeTerapeutaSummaryFilter = activeTerapeutaSummaryFilter === filterKey ? null : filterKey;
+    highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], activeTerapeutaSummaryFilter);
+    filterTerapeutasList();
+}
+
 function onlyDigits(val) {
     return (val || '').replace(/\D/g, '');
 }
@@ -729,20 +755,32 @@ async function applyPlanToExistingClient(clientId, selectId) {
     await loadCadastrosData();
 }
 
-// Filtra clientes sob demanda (não exibe a base inteira enquanto o campo estiver vazio)
+// Filtra clientes por clique no resumo ou por busca (não exibe a base inteira sem filtro/busca)
 function filterClientesList() {
     const listaClientes = document.getElementById('lista-clientes');
     if (!listaClientes) return;
 
     const rawQuery = (document.getElementById('cli-search-input')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
+    const hasFilter = Boolean(activeClienteSummaryFilter) || Boolean(rawQuery);
 
-    if (!rawQuery) {
-        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Digite o nome, e-mail ou CPF do cliente para consultar o cadastro sem puxar a base inteira.</p>';
+    if (!hasFilter) {
+        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Clique em um indicador acima ou digite o nome, e-mail ou CPF para consultar.</p>';
         return;
     }
 
     const matches = cachedClientes.filter((c) => {
+        const isAtivo = c.ativo !== false;
+        const temPlano = Boolean(c.plano_id);
+
+        let summaryMatch = true;
+        if (activeClienteSummaryFilter === 'ativo_com_plano') summaryMatch = isAtivo && temPlano;
+        else if (activeClienteSummaryFilter === 'ativo_sem_plano') summaryMatch = isAtivo && !temPlano;
+        else if (activeClienteSummaryFilter === 'inativo') summaryMatch = !isAtivo;
+
+        if (!summaryMatch) return false;
+        if (!rawQuery) return true;
+
         const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
         const emailMatch = (c.email || '').toLowerCase().includes(rawQuery);
         const cpfDigits = onlyDigits(c.cpf);
@@ -751,7 +789,7 @@ function filterClientesList() {
     });
 
     if (matches.length === 0) {
-        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Nenhum cliente encontrado para essa busca.</p>';
+        listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Nenhum cliente encontrado para esse filtro/busca.</p>';
         return;
     }
 
@@ -796,20 +834,31 @@ function filterClientesList() {
         `;
     }).join('');
 }
-// Filtra terapeutas sob demanda para evitar carregar a equipe inteira aberta
+
+// Filtra terapeutas por clique no resumo ou por busca
 function filterTerapeutasList() {
     const listaTerapeutas = document.getElementById('lista-terapeutas');
     if (!listaTerapeutas) return;
 
     const rawQuery = (document.getElementById('ter-search-input')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
+    const hasFilter = Boolean(activeTerapeutaSummaryFilter) || Boolean(rawQuery);
 
-    if (!rawQuery) {
-        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Digite o nome, CREFITO ou CPF do terapeuta para consultar o cadastro.</p>';
+    if (!hasFilter) {
+        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Clique em um indicador acima ou digite o nome, CREFITO ou CPF para consultar.</p>';
         return;
     }
 
     const matches = cachedTerapeutas.filter((t) => {
+        const isAtivo = t.ativo !== false;
+
+        let summaryMatch = true;
+        if (activeTerapeutaSummaryFilter === 'ativo') summaryMatch = isAtivo;
+        else if (activeTerapeutaSummaryFilter === 'inativo') summaryMatch = !isAtivo;
+
+        if (!summaryMatch) return false;
+        if (!rawQuery) return true;
+
         const nomeMatch = (t.nome || '').toLowerCase().includes(rawQuery);
         const crefitoMatch = (t.crefito || '').toLowerCase().includes(rawQuery);
         const cpfMatch = digitQuery.length >= 1 && onlyDigits(t.cpf).includes(digitQuery);
@@ -817,7 +866,7 @@ function filterTerapeutasList() {
     });
 
     if (matches.length === 0) {
-        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Nenhum terapeuta encontrado para essa busca.</p>';
+        listaTerapeutas.innerHTML = '<p class="text-xs text-inkMuted">Nenhum terapeuta encontrado para esse filtro/busca.</p>';
         return;
     }
 
@@ -848,6 +897,7 @@ function filterTerapeutasList() {
         `;
     }).join('');
 }
+
 // Carrega planos, terapeutas e clientes da clínica, atualiza contadores e filtra listas
 async function loadCadastrosData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
