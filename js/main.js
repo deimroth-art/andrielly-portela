@@ -411,7 +411,8 @@ function switchSystemTab(tabName) {
         document.getElementById(`sys-view-${view}`)?.classList.add('hidden');
     });
 
-    if (tabName === 'dashboard') {
+   if (tabName === 'dashboard') {
+        resetSystemViewsState();
         document.getElementById('sys-view-dashboard')?.classList.remove('hidden');
     } else if (tabName === 'posts') {
         document.getElementById('sys-view-posts')?.classList.remove('hidden');
@@ -1922,5 +1923,60 @@ async function deleteEvolutionItem(evolutionId) {
     }
     if (currentEvolutionClientId) {
         await selectEvolutionPatient(currentEvolutionClientId);
+    }
+}
+
+// Limpa formulários, buscas, seleções e estados temporários ao voltar para o Início
+function resetSystemViewsState() {
+    // 1. Cadastros (limpa modo edição, formulários, buscas e filtros de resumo)
+    if (typeof cancelCadastroEdit === 'function') {
+        cancelCadastroEdit('client');
+        cancelCadastroEdit('therapist');
+    }
+    document.getElementById('form-cad-plano')?.reset();
+    document.getElementById('cli-feedback')?.classList.add('hidden');
+    document.getElementById('ter-feedback')?.classList.add('hidden');
+    document.getElementById('pla-feedback')?.classList.add('hidden');
+
+    const cliSearch = document.getElementById('cli-search-input');
+    if (cliSearch) cliSearch.value = '';
+    const terSearch = document.getElementById('ter-search-input');
+    if (terSearch) terSearch.value = '';
+
+    if (typeof activeClienteSummaryFilter !== 'undefined') activeClienteSummaryFilter = null;
+    if (typeof activeTerapeutaSummaryFilter !== 'undefined') activeTerapeutaSummaryFilter = null;
+    if (typeof highlightSummaryCard === 'function') {
+        highlightSummaryCard('cli', ['all', 'ativo_com_plano', 'ativo_sem_plano', 'inativo'], null);
+        highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], null);
+    }
+
+    // 2. Agenda (limpa formulário, busca, sugestões e feedback)
+    document.getElementById('form-cad-agenda')?.reset();
+    document.getElementById('ag-feedback')?.classList.add('hidden');
+    const agSearch = document.getElementById('ag-cliente-search');
+    if (agSearch) agSearch.value = '';
+    const agSug = document.getElementById('ag-cliente-suggestions');
+    if (agSug) {
+        agSug.innerHTML = '';
+        agSug.classList.add('hidden');
+    }
+    if (typeof pendingAgendaClientId !== 'undefined') pendingAgendaClientId = null;
+
+    // 3. Prontuário / Evolução (limpa paciente selecionado, formulário, busca e histórico exibido)
+    document.getElementById('form-cad-evolucao')?.reset();
+    document.getElementById('evo-feedback')?.classList.add('hidden');
+    const evoSearch = document.getElementById('evo-patient-search');
+    if (evoSearch) evoSearch.value = '';
+    const evoSug = document.getElementById('evo-patient-suggestions');
+    if (evoSug) {
+        evoSug.innerHTML = '';
+        evoSug.classList.add('hidden');
+    }
+    document.getElementById('evo-selected-patient-card')?.classList.add('hidden');
+    if (typeof currentEvolutionClientId !== 'undefined') currentEvolutionClientId = null;
+
+    const listaEvo = document.getElementById('lista-evolucoes');
+    if (listaEvo) {
+        listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
     }
 }
