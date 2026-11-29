@@ -622,6 +622,9 @@
             <button type="submit" id="cli-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                 <i class="fa-solid fa-plus mr-1"></i> Salvar Cliente
             </button>
+            <button type="button" id="cli-cancel-edit-btn" onclick="cancelCadastroEdit('client')" class="hidden cursor-pointer ml-2 px-4 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
+            Cancelar Edição
+            </button>
         </form>
 
         <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
@@ -695,6 +698,9 @@
             <div>
                 <button type="submit" id="ter-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                     <i class="fa-solid fa-plus mr-1"></i> Salvar Terapeuta
+                </button>
+                <button type="button" id="ter-cancel-edit-btn" onclick="cancelCadastroEdit('therapist')" class="hidden cursor-pointer ml-2 px-4 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
+                    Cancelar Edição
                 </button>
             </div>
         </form>
@@ -782,20 +788,16 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            
+            
             <div>
                 <label class="block text-xs font-semibold text-oliveDark mb-1">Cliente / Paciente *</label>
                 <div>
-                <label class="block text-xs font-semibold text-oliveDark mb-1">Cliente / Paciente *</label>
                 <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" placeholder="Filtrar paciente por nome ou CPF..." class="w-full mb-1.5 px-3 py-1.5 rounded-xl bg-paper/90 border border-borderWarm text-xs focus:outline-none focus:border-olive">
                 <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                     <option value="">Carregando clientes...</option>
                 </select>
-            </div>
-                <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                    <option value="">Carregando clientes...</option>
-                </select>
-            </div>
-
+            
             <div>
                 <label class="block text-xs font-semibold text-oliveDark mb-1">Terapeuta</label>
                 <select id="ag-terapeuta-id" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
