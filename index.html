@@ -891,15 +891,14 @@
                         <h4 class="font-serif text-lg font-bold text-oliveDark">Novo Registro no Prontuário</h4>
 
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div>
-                                <label class="block text-xs font-semibold text-oliveDark mb-1">Tipo de Registro *</label>
-                                <select id="evo-tipo-registro" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                                    <option value="avaliacao">Avaliação Inicial</option>
-                                    <option value="evolucao" selected>Evolução de Atendimento</option>
-                                    <option value="reavaliacao">Reavaliação</option>
-                                    <option value="orientacao">Orientações / Conduta</option>
-                                </select>
-                            </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-oliveDark mb-1">Tipo de Registro *</label>
+                            <select id="evo-tipo-registro" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                <option value="avaliacao_inicial">Avaliação Inicial</option>
+                                <option value="evolucao" selected>Evolução de Atendimento</option>
+                                <option value="alta">Alta / Encerramento</option>
+                            </select>
+                        </div>
 
                             <div>
                                 <label class="block text-xs font-semibold text-oliveDark mb-1">Terapeuta Responsável</label>
