@@ -407,7 +407,7 @@ function exitSystemToPublicSite() {
 
 // Alterna entre as subtelas internas do sistema e carrega os dados da respectiva tela
 function switchSystemTab(tabName) {
-    ['dashboard', 'posts', 'cadastros', 'agenda', 'placeholder'].forEach((view) => {
+    ['dashboard', 'posts', 'cadastros', 'agenda', 'placeholder', 'evolucao'].forEach((view) => {
         document.getElementById(`sys-view-${view}`)?.classList.add('hidden');
     });
 
