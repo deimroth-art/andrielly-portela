@@ -1442,7 +1442,7 @@ function filterAgendaClients() {
 async function loadAgendaData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
     const cid = currentUserProfile.clinica_id;
-
+   applyAgendaPermissionsForRole();
     const [{ data: clientes }, { data: terapeutas }] = await Promise.all([
         supabaseClient
             .from('clients')
