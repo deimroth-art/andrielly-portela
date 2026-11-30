@@ -1442,7 +1442,7 @@ async function loadAgendaData() {
     const cid = currentUserProfile.clinica_id;
     applyAgendaPermissionsForRole();
 
-    const [{ data: clientes }, { data: terapeutas }] = await Promise.all([
+    const [{ data: clientes }, { data: terapeutas }, { data: allScheduled }] = await Promise.all([
         supabaseClient
             .from('clients')
             .select('*')
@@ -1452,7 +1452,12 @@ async function loadAgendaData() {
             .from('therapists')
             .select('id, nome, ativo')
             .eq('clinica_id', cid)
-            .order('nome')
+            .order('nome'),
+        supabaseClient
+            .from('appointments')
+            .select('client_id, modalidade')
+            .eq('clinica_id', cid)
+            .eq('status', 'agendado')
     ]);
 
     agendaClientesCache = (clientes || []).filter((c) => c.ativo !== false);
@@ -1474,6 +1479,16 @@ async function loadAgendaData() {
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
     }
 
+    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
+    const modAtiva = (filtroMod && filtroMod !== 'todas') ? filtroMod : null;
+
+    const agendadosPorCliente = {};
+    (allScheduled || []).forEach((ap) => {
+        if (!ap.client_id) return;
+        if (modAtiva && ap.modalidade !== modAtiva) return;
+        agendadosPorCliente[ap.client_id] = (agendadosPorCliente[ap.client_id] || 0) + 1;
+    });
+
     // Exibe apenas agendamentos em aberto ('agendado'); remarcado e falta saem da lista
     let query = supabaseClient
         .from('appointments')
@@ -1482,9 +1497,8 @@ async function loadAgendaData() {
         .eq('status', 'agendado')
         .order('data_hora', { ascending: true });
 
-    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
-    if (filtroMod && filtroMod !== 'todas') {
-        query = query.eq('modalidade', filtroMod);
+    if (modAtiva) {
+        query = query.eq('modalidade', modAtiva);
     }
 
     const { data: items, error } = await query;
@@ -1514,8 +1528,15 @@ async function loadAgendaData() {
             dateStyle: 'short',
             timeStyle: 'short'
         });
-        const sessoes = item.clients?.sessoes_restantes ?? 0;
-        const reposicoes = item.clients?.creditos_reposicao ?? 0;
+        const sessoesBanco = Number(item.clients?.sessoes_restantes ?? 0);
+        const reposicoesBanco = Number(item.clients?.creditos_reposicao ?? 0);
+        const totalAgendadosCli = agendadosPorCliente[item.client_id] || 0;
+
+        // Quantas sessões ainda não estão ocupadas na agenda (fica 0 se já está tudo agendado)
+        const sessoesLivres = Math.max(0, sessoesBanco - totalAgendadosCli);
+        const excedenteAgendado = Math.max(0, totalAgendadosCli - sessoesBanco);
+        const reposicoesLivres = Math.max(0, reposicoesBanco - excedenteAgendado);
+        const sufixoMod = modAtiva ? ` (${modAtiva})` : '';
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
@@ -1523,7 +1544,7 @@ async function loadAgendaData() {
                     <span class="text-[11px] font-bold uppercase text-olive">${item.modalidade} • ${item.status}</span>
                     <p class="font-bold text-oliveDark">${dt} — ${item.clients?.nome || 'Cliente'}</p>
                     <p class="text-xs text-inkMuted">
-                        Terapeuta: ${item.therapists?.nome || 'A definir'} • Saldo atual: ${sessoes} sessões / ${reposicoes} reposições
+                        Terapeuta: ${item.therapists?.nome || 'A definir'} • Agendados${sufixoMod}: ${totalAgendadosCli} • Livre p/ agendar: ${sessoesLivres} sessões / ${reposicoesLivres} reposições
                         ${item.observacoes ? ' • ' + item.observacoes : ''}
                     </p>
                 </div>
@@ -1533,9 +1554,6 @@ async function loadAgendaData() {
                         <option value="remarcado" ${item.status === 'remarcado' ? 'selected' : ''}>Remarcado</option>
                         <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
                     </select>
-                    <button type="button" onclick="deleteAppointment('${item.id}', '${item.client_id || ''}', '${item.status}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal">
-                        Excluir
-                    </button>
                 </div>
             </div>
         `;
@@ -1561,14 +1579,13 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     let sessoes = Number(client.sessoes_restantes ?? 0);
     let reposicoes = Number(client.creditos_reposicao ?? 0);
 
-    // Se estava 'remarcado' e voltou para 'agendado', devolve a sessão e tira a reposição
     if (oldStatus === 'remarcado' && newStatus === 'agendado') {
         reposicoes = Math.max(0, reposicoes - 1);
         sessoes += 1;
     }
 
     if (newStatus === 'remarcado') {
-        // Move 1 sessão disponível para 1 crédito de reposição sem inflar o total do pacote
+        // Move 1 sessão para 1 crédito de reposição sem inflar o total do pacote
         if (sessoes > 0) {
             sessoes -= 1;
         }
@@ -1592,9 +1609,19 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     }
 }
 
-// Calcula quantos novos agendamentos ativos o cliente ainda pode ter com base no saldo e nos agendamentos já marcados
-async function getClientSchedulableCapacity(clientId) {
+// Calcula quantos novos agendamentos ativos o cliente ainda pode ter, considerando a modalidade
+async function getClientSchedulableCapacity(clientId, modalidade = null) {
     if (!supabaseClient || !clientId) return 0;
+
+    let appsQuery = supabaseClient
+        .from('appointments')
+        .select('id, status, modalidade')
+        .eq('client_id', clientId)
+        .eq('status', 'agendado');
+
+    if (modalidade) {
+        appsQuery = appsQuery.eq('modalidade', modalidade);
+    }
 
     const [{ data: client }, { data: activeApps }] = await Promise.all([
         supabaseClient
@@ -1602,11 +1629,7 @@ async function getClientSchedulableCapacity(clientId) {
             .select('sessoes_restantes, creditos_reposicao')
             .eq('id', clientId)
             .single(),
-        supabaseClient
-            .from('appointments')
-            .select('id, status')
-            .eq('client_id', clientId)
-            .eq('status', 'agendado')
+        appsQuery
     ]);
 
     const sessoes = Number(client?.sessoes_restantes ?? 0);
@@ -1617,8 +1640,8 @@ async function getClientSchedulableCapacity(clientId) {
     return Math.max(0, saldoTotal - jaAgendados);
 }
 
-// Consome 1 crédito de reposição quando o novo agendamento entra usando vaga de reposição
-async function consumeReplacementCreditIfNeeded(clientId) {
+// Consome 1 crédito de reposição quando o novo agendamento entra usando vaga de reposição na modalidade
+async function consumeReplacementCreditIfNeeded(clientId, modalidade = null) {
     if (!clientId) return;
 
     const { data: client, error } = await supabaseClient
@@ -1632,15 +1655,19 @@ async function consumeReplacementCreditIfNeeded(clientId) {
     const sessoes = Number(client.sessoes_restantes ?? 0);
     const reposicoes = Number(client.creditos_reposicao ?? 0);
 
-    const { count: agendadosCount } = await supabaseClient
+    let countQuery = supabaseClient
         .from('appointments')
         .select('id', { count: 'exact', head: true })
         .eq('client_id', clientId)
         .eq('status', 'agendado');
 
+    if (modalidade) {
+        countQuery = countQuery.eq('modalidade', modalidade);
+    }
+
+    const { count: agendadosCount } = await countQuery;
     const totalAgendados = Number(agendadosCount ?? 0);
 
-    // Se o agendamento criado excedeu as sessões restantes do plano, consome 1 crédito de reposição
     if (reposicoes > 0 && totalAgendados > sessoes) {
         await supabaseClient
             .from('clients')
@@ -1669,12 +1696,12 @@ async function scheduleBatchForClient({
     }
 
     const cid = currentUserProfile.clinica_id;
-    const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
+    const vagasDisponiveis = await getClientSchedulableCapacity(clientId, modalidade);
 
     if (vagasDisponiveis <= 0) {
         return {
             ok: false,
-            message: 'Bloqueado: o paciente não possui saldo de sessões ou créditos de reposição disponíveis para novos agendamentos.'
+            message: `Bloqueado: o paciente não possui saldo de sessões ou créditos de reposição disponíveis para ${modalidade}.`
         };
     }
 
@@ -1741,7 +1768,7 @@ async function scheduleBatchForClient({
     }
 
     for (let i = 0; i < toInsert.length; i++) {
-        await consumeReplacementCreditIfNeeded(clientId);
+        await consumeReplacementCreditIfNeeded(clientId, modalidade);
     }
 
     let msg = `${toInsert.length} sessão(ões)/reposição(ões) agendada(s) em bloco com sucesso.`;
@@ -1804,11 +1831,12 @@ async function handleSaveAppointment(event) {
     const inicioRaw = document.getElementById('ag-inicio').value;
     const inicioIso = new Date(inicioRaw).toISOString();
     const clientId = document.getElementById('ag-cliente-id').value;
+    const modalidade = document.getElementById('ag-modalidade').value;
     const rawStatus = document.getElementById('ag-status').value;
     const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
 
     if (status === 'agendado' || status === 'remarcado') {
-        const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
+        const vagasDisponiveis = await getClientSchedulableCapacity(clientId, modalidade);
         if (vagasDisponiveis <= 0) {
             if (feedback) {
                 feedback.textContent = 'Bloqueado: este paciente já atingiu o limite de agendamentos conforme o saldo de sessões disponível.';
@@ -1823,7 +1851,7 @@ async function handleSaveAppointment(event) {
         clinica_id: currentUserProfile.clinica_id,
         client_id: clientId,
         therapist_id: document.getElementById('ag-terapeuta-id').value || null,
-        modalidade: document.getElementById('ag-modalidade').value,
+        modalidade,
         data_hora: inicioIso,
         duracao_minutos: 60,
         status,
@@ -1840,7 +1868,7 @@ async function handleSaveAppointment(event) {
     }
 
     if (status === 'agendado') {
-        await consumeReplacementCreditIfNeeded(clientId);
+        await consumeReplacementCreditIfNeeded(clientId, modalidade);
     } else if (status === 'remarcado' || status === 'falta_sem_aviso') {
         await adjustClientSessionBalance(clientId, 'agendado', status);
     }
@@ -1886,44 +1914,6 @@ async function updateAppointmentStatus(id, clientId, newStatus) {
     };
 
     await adjustClientSessionBalance(effectiveClientId, prevStatus, newStatus);
-    await loadAgendaData();
-}
-
-// Exclui um agendamento: se estava 'agendado' e sem sessões disponíveis, libera 1 crédito de reposição
-async function deleteAppointment(id, clientId, currentStatus) {
-    if (!supabaseClient || !id) return;
-
-    const cached = agendaStatusCache[id];
-    const effectiveClientId = clientId || cached?.clientId;
-    const effectiveStatus = currentStatus || cached?.status || 'agendado';
-
-    const { error } = await supabaseClient
-        .from('appointments')
-        .delete()
-        .eq('id', id);
-
-    if (error) {
-        console.error('Erro ao excluir agendamento:', error);
-        alert('Erro ao excluir agendamento: ' + error.message);
-        return;
-    }
-
-    if (effectiveClientId && effectiveStatus === 'agendado') {
-        const { data: client } = await supabaseClient
-            .from('clients')
-            .select('id, sessoes_restantes, creditos_reposicao')
-            .eq('id', effectiveClientId)
-            .single();
-
-        if (client && Number(client.sessoes_restantes ?? 0) === 0) {
-            const nextReposicoes = Number(client.creditos_reposicao ?? 0) + 1;
-            await supabaseClient
-                .from('clients')
-                .update({ creditos_reposicao: nextReposicoes })
-                .eq('id', effectiveClientId);
-        }
-    }
-
     await loadAgendaData();
 }
 
