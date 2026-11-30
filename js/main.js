@@ -1594,7 +1594,27 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
         alert('O status foi salvo, mas a tabela clients bloqueou o UPDATE do saldo (verifique a política RLS de UPDATE em clients).');
     }
 }
+// Calcula quantos novos agendamentos ativos o cliente ainda pode ter com base no saldo e nos agendamentos já marcados
+async function getClientSchedulableCapacity(clientId) {
+    if (!supabaseClient || !clientId) return 0;
 
+    const [{ data: client }, { data: activeApps }] = await Promise.all([
+        supabaseClient
+            .from('clients')
+            .select('sessoes_restantes, creditos_reposicao')
+            .eq('id', clientId)
+            .single(),
+        supabaseClient
+            .from('appointments')
+            .select('id, status')
+            .eq('client_id', clientId)
+            .in('status', ['agendado', 'remarcado'])
+    ]);
+
+    const saldoTotal = Number(client?.sessoes_restantes ?? 0) + Number(client?.creditos_reposicao ?? 0);
+    const jaAgendados = (activeApps || []).length;
+    return Math.max(0, saldoTotal - jaAgendados);
+}
 // Salva um novo agendamento na tabela `appointments` e aplica baixa inicial se já nascer realizado/falta
 async function handleSaveAppointment(event) {
     event.preventDefault();
@@ -1605,6 +1625,18 @@ async function handleSaveAppointment(event) {
     const inicioIso = new Date(inicioRaw).toISOString();
     const clientId = document.getElementById('ag-cliente-id').value;
     const status = document.getElementById('ag-status').value;
+   
+   if (status === 'agendado' || status === 'remarcado') {
+        const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
+        if (vagasDisponiveis <= 0) {
+            if (feedback) {
+                feedback.textContent = 'Bloqueado: este paciente já atingiu o limite de agendamentos conforme o saldo de sessões disponível.';
+                feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+                feedback.classList.remove('hidden');
+            }
+            return;
+        }
+    }
 
     const { error } = await supabaseClient.from('appointments').insert({
         clinica_id: currentUserProfile.clinica_id,
@@ -2415,65 +2447,72 @@ async function handleApplyPlanAndSchedule(event) {
         if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
             resumoLote = '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
         } else {
-            const { data: existingApps } = await supabaseClient
-                .from('appointments')
-                .select('id, therapist_id, data_hora, modalidade, status')
-                .eq('clinica_id', cid)
-                .eq('therapist_id', therapistId)
-                .neq('status', 'cancelado');
+            const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
+            const maxParaAgendar = Math.min(qtdAdicionar, vagasDisponiveis);
 
-            const activeApps = existingApps || [];
-            const candidateSlots = buildRecurringSlots(dataInicio, hora, diasSelecionados, qtdAdicionar);
-
-            const toInsert = [];
-            const skippedFull = [];
-            const blockedModality = [];
-
-            for (const slotDate of candidateSlots) {
-                if (toInsert.length >= qtdAdicionar) break;
-
-                const slotIso = slotDate.toISOString();
-                const sameSlotApps = activeApps.filter((a) => a.data_hora === slotIso);
-
-                const hasIncompatible = sameSlotApps.some((a) => isIncompatibleModality(a.modalidade, modalidade));
-                if (hasIncompatible) {
-                    blockedModality.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
-                    continue;
-                }
-
-                if (sameSlotApps.length >= maxCapacidade) {
-                    skippedFull.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
-                    continue;
-                }
-
-                toInsert.push({
-                    clinica_id: cid,
-                    client_id: clientId,
-                    therapist_id: therapistId,
-                    modalidade,
-                    data_hora: slotIso,
-                    duracao_minutos: 50,
-                    status: 'agendado',
-                    observacoes: `Pacote plano ${plan?.nome || ''}`
-                });
-            }
-
-            if (toInsert.length > 0) {
-                const { error: errApps } = await supabaseClient.from('appointments').insert(toInsert);
-                if (errApps) {
-                    resumoLote = `\nErro ao inserir sessões em lote: ${errApps.message}`;
-                } else {
-                    resumoLote = `\n${toInsert.length} sessão(ões) agendada(s) em lote.`;
-                }
+            if (maxParaAgendar <= 0) {
+                resumoLote = '\nAgendamento em lote bloqueado: o paciente já possui agendamentos ocupando todo o saldo de sessões disponível.';
             } else {
-                resumoLote = '\nNenhuma sessão inserida no lote.';
-            }
+                const { data: existingApps } = await supabaseClient
+                    .from('appointments')
+                    .select('id, therapist_id, data_hora, modalidade, status')
+                    .eq('clinica_id', cid)
+                    .eq('therapist_id', therapistId)
+                    .neq('status', 'cancelado');
 
-            if (blockedModality.length > 0) {
-                resumoLote += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
-            }
-            if (skippedFull.length > 0) {
-                resumoLote += `\nHorário lotado (limite ${maxCapacidade}/horário — pendente de encaixe): ${skippedFull.join(', ')}.`;
+                const activeApps = existingApps || [];
+                const candidateSlots = buildRecurringSlots(dataInicio, hora, diasSelecionados, maxParaAgendar);
+
+                const toInsert = [];
+                const skippedFull = [];
+                const blockedModality = [];
+
+                for (const slotDate of candidateSlots) {
+                    if (toInsert.length >= maxParaAgendar) break;
+
+                    const slotIso = slotDate.toISOString();
+                    const sameSlotApps = activeApps.filter((a) => a.data_hora === slotIso);
+
+                    const hasIncompatible = sameSlotApps.some((a) => isIncompatibleModality(a.modalidade, modalidade));
+                    if (hasIncompatible) {
+                        blockedModality.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                        continue;
+                    }
+
+                    if (sameSlotApps.length >= maxCapacidade) {
+                        skippedFull.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                        continue;
+                    }
+
+                    toInsert.push({
+                        clinica_id: cid,
+                        client_id: clientId,
+                        therapist_id: therapistId,
+                        modalidade,
+                        data_hora: slotIso,
+                        duracao_minutos: 50,
+                        status: 'agendado',
+                        observacoes: `Pacote plano ${plan?.nome || ''}`
+                    });
+                }
+
+                if (toInsert.length > 0) {
+                    const { error: errApps } = await supabaseClient.from('appointments').insert(toInsert);
+                    if (errApps) {
+                        resumoLote = `\nErro ao inserir sessões em lote: ${errApps.message}`;
+                    } else {
+                        resumoLote = `\n${toInsert.length} sessão(ões) agendada(s) em lote.`;
+                    }
+                } else {
+                    resumoLote = '\nNenhuma sessão inserida no lote.';
+                }
+
+                if (blockedModality.length > 0) {
+                    resumoLote += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
+                }
+                if (skippedFull.length > 0) {
+                    resumoLote += `\nHorário lotado (limite ${maxCapacidade}/horário — pendente de encaixe): ${skippedFull.join(', ')}.`;
+                }
             }
         }
     }
