@@ -1930,7 +1930,7 @@ async function deleteEvolutionItem(evolutionId) {
     }
 }
 /* ==========================================================================
-   10. MÓDULO FINANCEIRO (`payments`)
+   10. MÓDULO FINANCEIRO (`payments`) E FLUXO UNIFICADO DE PLANOS
    ========================================================================== */
 
 let financeiroPatientsCache = [];
@@ -1940,6 +1940,23 @@ let financeiroPaymentsCache = [];
 function formatCurrencyBRL(value) {
     const num = Number(value || 0);
     return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function isAdminOrMaster() {
+    return Boolean(
+        currentUserProfile?.is_master ||
+        currentUserProfile?.is_adm ||
+        currentUserProfile?.tipo_perfil === 'super_adm'
+    );
+}
+
+// Aplica regras de permissão da agenda (ADM/Master agenda livre/lote; terapeuta apenas visualiza e atualiza/remarca)
+function applyAgendaPermissionsForRole() {
+    const canCreateOrDelete = isAdminOrMaster();
+    const formAgenda = document.getElementById('form-cad-agenda');
+    if (formAgenda) {
+        formAgenda.classList.toggle('hidden', !canCreateOrDelete);
+    }
 }
 
 function showFinanceiroFeedback(msg, isError = false) {
@@ -2117,12 +2134,70 @@ function renderFinanceiroList() {
     }).join('');
 }
 
-function isAdminOrMaster() {
-    return Boolean(
-        currentUserProfile?.is_master ||
-        currentUserProfile?.is_adm ||
-        currentUserProfile?.tipo_perfil === 'super_adm'
-    );
+async function loadFinanceiroData() {
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+    const cid = currentUserProfile.clinica_id;
+
+    const unifBox = document.getElementById('fin-plano-unificado-box');
+    if (unifBox) {
+        unifBox.classList.toggle('hidden', !isAdminOrMaster());
+    }
+
+    const [{ data: clientes }, { data: planos }, { data: terapeutas }, { data: pagamentos, error: errPay }] = await Promise.all([
+        supabaseClient
+            .from('clients')
+            .select('id, nome, cpf, ativo, plano_id, sessoes_restantes')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('plans')
+            .select('id, nome, valor, qtd_sessoes, modalidade, ativo')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('therapists')
+            .select('id, nome, ativo')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('payments')
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at, clients(nome, cpf), plans(nome)')
+            .eq('clinica_id', cid)
+            .order('data_vencimento', { ascending: false })
+    ]);
+
+    financeiroPatientsCache = clientes || [];
+    financeiroPlansCache = (planos || []).filter((p) => p.ativo !== false);
+
+    const planSelect = document.getElementById('fin-plan-id');
+    if (planSelect) {
+        planSelect.innerHTML = '<option value="">Avulso / Sem plano</option>' +
+            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${formatCurrencyBRL(p.valor)})</option>`).join('');
+    }
+
+    const unifPlanSelect = document.getElementById('unif-plan-id');
+    if (unifPlanSelect) {
+        unifPlanSelect.innerHTML = '<option value="">Selecione um plano...</option>' +
+            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${p.qtd_sessoes || 0} sessões • ${formatCurrencyBRL(p.valor)})</option>`).join('');
+    }
+
+    const unifTerSelect = document.getElementById('unif-terapeuta-id');
+    if (unifTerSelect) {
+        unifTerSelect.innerHTML = '<option value="">Selecionar...</option>' +
+            (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+    }
+
+    if (errPay) {
+        const listEl = document.getElementById('lista-financeiro');
+        if (listEl) listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar lançamentos: ${errPay.message}</p>`;
+        return;
+    }
+
+    financeiroPaymentsCache = pagamentos || [];
+    updateFinanceiroSummary(financeiroPaymentsCache);
+    renderFinanceiroList();
 }
 
 function toggleUnifBatchFields() {
@@ -2230,16 +2305,12 @@ function onUnifPlanChange() {
     }
 }
 
-// Verifica se duas modalidades podem coexistir no mesmo horário e terapeuta
+// Bloqueia mistura de modalidade homecare com atendimento de estúdio/clínica no mesmo horário
 function isIncompatibleModality(existingMod, targetMod) {
     const a = String(existingMod || '').toLowerCase();
     const b = String(targetMod || '').toLowerCase();
     if (!a || !b) return false;
-    // Home care não pode concorrer com atendimento de estúdio/clínica no mesmo horário
-    if ((a === 'homecare' && b !== 'homecare') || (b === 'homecare' && a !== 'homecare')) {
-        return true;
-    }
-    return false;
+    return (a === 'homecare' && b !== 'homecare') || (b === 'homecare' && a !== 'homecare');
 }
 
 // Gera datas recorrentes a partir da data inicial conforme os dias da semana escolhidos
@@ -2295,7 +2366,6 @@ async function handleApplyPlanAndSchedule(event) {
     const novoSaldoSessoes = Number(patient?.sessoes_restantes || 0) + qtdAdicionar;
     const hojeIso = new Date().toISOString().slice(0, 10);
 
-    // 1. Atualiza cliente somando sessões ao saldo existente e vinculando o plano
     const { error: errClient } = await supabaseClient
         .from('clients')
         .update({
@@ -2310,7 +2380,6 @@ async function handleApplyPlanAndSchedule(event) {
         return;
     }
 
-    // 2. Cria o lançamento financeiro correspondente em `payments`
     const { error: errPay } = await supabaseClient
         .from('payments')
         .insert({
@@ -2334,7 +2403,6 @@ async function handleApplyPlanAndSchedule(event) {
     let resumoLote = '';
     const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
 
-    // 3. Se marcado, gera agendamentos recorrentes respeitando capacidade por horário e bloqueando modalidade incompatível
     if (agendarLote) {
         const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
         const modalidade = document.getElementById('unif-modalidade')?.value || 'pilates';
@@ -2417,6 +2485,7 @@ async function handleApplyPlanAndSchedule(event) {
     toggleUnifBatchFields();
     await loadFinanceiroData();
 }
+
 async function handleSavePayment(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -2482,10 +2551,8 @@ async function deletePaymentItem(paymentId) {
     await loadFinanceiroData();
 }
 
-
 // Limpa formulários, buscas, seleções e estados temporários ao voltar para o Início
 function resetSystemViewsState() {
-    // 1. Cadastros (limpa modo edição, formulários, buscas e filtros de resumo)
     if (typeof cancelCadastroEdit === 'function') {
         cancelCadastroEdit('client');
         cancelCadastroEdit('therapist');
@@ -2507,7 +2574,6 @@ function resetSystemViewsState() {
         highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], null);
     }
 
-    // 2. Agenda (limpa formulário, busca, sugestões e feedback)
     document.getElementById('form-cad-agenda')?.reset();
     document.getElementById('ag-feedback')?.classList.add('hidden');
     const agSearch = document.getElementById('ag-cliente-search');
@@ -2519,7 +2585,6 @@ function resetSystemViewsState() {
     }
     if (typeof pendingAgendaClientId !== 'undefined') pendingAgendaClientId = null;
 
-    // 3. Prontuário / Evolução (limpa paciente selecionado, formulário, busca e histórico exibido)
     document.getElementById('form-cad-evolucao')?.reset();
     document.getElementById('evo-feedback')?.classList.add('hidden');
     const evoSearch = document.getElementById('evo-patient-search');
@@ -2537,7 +2602,6 @@ function resetSystemViewsState() {
         listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
     }
 
-    // 4. Financeiro e Fluxo Unificado de Planos
     document.getElementById('form-cad-financeiro')?.reset();
     document.getElementById('fin-feedback')?.classList.add('hidden');
     const finClientId = document.getElementById('fin-client-id');
@@ -2554,7 +2618,6 @@ function resetSystemViewsState() {
     const finFilterStatus = document.getElementById('fin-filter-status');
     if (finFilterStatus) finFilterStatus.value = 'all';
 
-    // Limpa o formulário de Atribuir / Renovar Plano & Recorrência
     document.getElementById('form-plano-unificado')?.reset();
     document.getElementById('unif-feedback')?.classList.add('hidden');
     const unifClientId = document.getElementById('unif-client-id');
