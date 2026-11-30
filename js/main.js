@@ -1467,10 +1467,11 @@ async function loadAgendaData() {
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
     }
 
-    let query = supabaseClient
+let query = supabaseClient
         .from('appointments')
         .select('*, clients(id, nome, sessoes_restantes, creditos_reposicao), therapists(nome)')
         .eq('clinica_id', cid)
+        .in('status', ['agendado', 'remarcado'])
         .order('data_hora', { ascending: true });
 
     const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
