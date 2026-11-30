@@ -1565,23 +1565,13 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     }
 
     if (newStatus === 'realizado') {
-        if (sessoes > 0) {
-            sessoes -= 1;
-        } else if (reposicoes > 0) {
-            reposicoes -= 1;
-        } else {
-            sessoes = 0;
-        }
+        // Consome apenas do saldo de sessões, sem descontar créditos de reposição
+        sessoes = Math.max(0, sessoes - 1);
     } else if (newStatus === 'falta_sem_aviso') {
-        if (reposicoes > 0) {
-            reposicoes -= 1;
-        } else if (sessoes > 0) {
-            sessoes -= 1;
-        } else {
-            sessoes = 0;
-        }
+        // Falta sem aviso não consome crédito de reposição
+        sessoes = Math.max(0, sessoes - 1);
     } else if (newStatus === 'remarcado') {
-        // Libera +1 vaga/crédito para reagendamento futuro e retira da lista principal
+        // Libera +1 crédito de reposição para reagendamento futuro e retira da lista principal
         reposicoes += 1;
     }
 
