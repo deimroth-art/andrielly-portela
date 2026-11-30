@@ -2117,48 +2117,306 @@ function renderFinanceiroList() {
     }).join('');
 }
 
-async function loadFinanceiroData() {
-    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
-    const cid = currentUserProfile.clinica_id;
+function isAdminOrMaster() {
+    return Boolean(
+        currentUserProfile?.is_master ||
+        currentUserProfile?.is_adm ||
+        currentUserProfile?.tipo_perfil === 'super_adm'
+    );
+}
 
-    const [{ data: clientes }, { data: planos }, { data: pagamentos, error: errPay }] = await Promise.all([
-        supabaseClient
-            .from('clients')
-            .select('id, nome, cpf, ativo, plano_id')
-            .eq('clinica_id', cid)
-            .order('nome'),
-        supabaseClient
-            .from('plans')
-            .select('id, nome, valor, ativo')
-            .eq('clinica_id', cid)
-            .order('nome'),
-        supabaseClient
-            .from('payments')
-            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at, clients(nome, cpf), plans(nome)')
-            .eq('clinica_id', cid)
-            .order('data_vencimento', { ascending: false })
-    ]);
+function toggleUnifBatchFields() {
+    const checked = document.getElementById('unif-agendar-lote')?.checked;
+    const box = document.getElementById('unif-batch-fields');
+    if (box) box.classList.toggle('hidden', !checked);
+}
 
-    financeiroPatientsCache = clientes || [];
-    financeiroPlansCache = (planos || []).filter((p) => p.ativo !== false);
+function showUnifFeedback(msg, isError = false) {
+    const el = document.getElementById('unif-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium whitespace-pre-line'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium whitespace-pre-line';
+    el.classList.remove('hidden');
+}
 
-    const planSelect = document.getElementById('fin-plan-id');
-    if (planSelect) {
-        planSelect.innerHTML = '<option value="">Avulso / Sem plano</option>' +
-            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${formatCurrencyBRL(p.valor)})</option>`).join('');
-    }
+function filterUnifPatients() {
+    const sugBox = document.getElementById('unif-cliente-suggestions');
+    const hiddenId = document.getElementById('unif-client-id');
+    const infoEl = document.getElementById('unif-saldo-atual-info');
+    if (!sugBox) return;
 
-    if (errPay) {
-        const listEl = document.getElementById('lista-financeiro');
-        if (listEl) listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar lançamentos: ${errPay.message}</p>`;
+    if (hiddenId) hiddenId.value = '';
+    if (infoEl) infoEl.textContent = '';
+
+    const rawQuery = (document.getElementById('unif-cliente-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
         return;
     }
 
-    financeiroPaymentsCache = pagamentos || [];
-    updateFinanceiroSummary(financeiroPaymentsCache);
-    renderFinanceiroList();
+    const activeOnly = financeiroPatientsCache.filter((c) => c.ativo !== false);
+    const matches = activeOnly.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente ativo encontrado.</div>';
+        sugBox.classList.remove('hidden');
+        return;
+    }
+
+    sugBox.innerHTML = matches.slice(0, 8).map((c) => {
+        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+        const saldo = Number(c.sessoes_restantes || 0);
+        return `
+            <button type="button" onclick="selectUnifPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
+                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
+                <span class="text-[11px] text-olive shrink-0">${saldo} sessões</span>
+            </button>
+        `;
+    }).join('');
+    sugBox.classList.remove('hidden');
 }
 
+function selectUnifPatient(clientId) {
+    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
+    const searchInput = document.getElementById('unif-cliente-search');
+    const hiddenId = document.getElementById('unif-client-id');
+    const sugBox = document.getElementById('unif-cliente-suggestions');
+    const planSelect = document.getElementById('unif-plan-id');
+    const infoEl = document.getElementById('unif-saldo-atual-info');
+
+    if (hiddenId) hiddenId.value = clientId;
+    if (searchInput && pat) searchInput.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+
+    const saldoAtual = Number(pat?.sessoes_restantes || 0);
+    if (infoEl && pat) {
+        infoEl.textContent = `Saldo atual de ${pat.nome}: ${saldoAtual} sessão(ões) restante(s). Novas sessões serão somadas a esse saldo.`;
+    }
+
+    if (planSelect && pat?.plano_id) {
+        planSelect.value = pat.plano_id;
+        onUnifPlanChange();
+    }
+}
+
+function onUnifPlanChange() {
+    const planId = document.getElementById('unif-plan-id')?.value;
+    const plan = financeiroPlansCache.find((p) => p.id === planId);
+    if (!plan) return;
+
+    const sessInput = document.getElementById('unif-qtd-sessoes');
+    const valInput = document.getElementById('unif-valor');
+    const modSelect = document.getElementById('unif-modalidade');
+
+    if (sessInput && plan.qtd_sessoes != null) sessInput.value = Number(plan.qtd_sessoes);
+    if (valInput && plan.valor != null) valInput.value = Number(plan.valor).toFixed(2);
+    if (modSelect && plan.modalidade) {
+        const modNorm = String(plan.modalidade).toLowerCase();
+        if (['pilates', 'clinica', 'homecare'].includes(modNorm)) {
+            modSelect.value = modNorm;
+        }
+    }
+}
+
+// Verifica se duas modalidades podem coexistir no mesmo horário e terapeuta
+function isIncompatibleModality(existingMod, targetMod) {
+    const a = String(existingMod || '').toLowerCase();
+    const b = String(targetMod || '').toLowerCase();
+    if (!a || !b) return false;
+    // Home care não pode concorrer com atendimento de estúdio/clínica no mesmo horário
+    if ((a === 'homecare' && b !== 'homecare') || (b === 'homecare' && a !== 'homecare')) {
+        return true;
+    }
+    return false;
+}
+
+// Gera datas recorrentes a partir da data inicial conforme os dias da semana escolhidos
+function buildRecurringSlots(startDateStr, timeStr, weekdays, maxOccurrences, maxWeeks = 24) {
+    const slots = [];
+    if (!startDateStr || !timeStr || weekdays.length === 0 || maxOccurrences <= 0) return slots;
+
+    const [year, month, day] = startDateStr.split('-').map(Number);
+    const [hour, minute] = timeStr.split(':').map(Number);
+
+    const cursor = new Date(year, month - 1, day, hour, minute, 0);
+    const limitDate = new Date(year, month - 1, day + maxWeeks * 7, hour, minute, 0);
+
+    while (cursor <= limitDate && slots.length < maxOccurrences * 2) {
+        if (weekdays.includes(cursor.getDay())) {
+            slots.push(new Date(cursor.getTime()));
+        }
+        cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return slots;
+}
+
+async function handleApplyPlanAndSchedule(event) {
+    event.preventDefault();
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+
+    if (!isAdminOrMaster()) {
+        showUnifFeedback('Apenas usuários ADM ou Master podem atribuir ou renovar planos.', true);
+        return;
+    }
+
+    const cid = currentUserProfile.clinica_id;
+    const clientId = document.getElementById('unif-client-id')?.value;
+    const planId = document.getElementById('unif-plan-id')?.value;
+    const qtdAdicionar = Number(document.getElementById('unif-qtd-sessoes')?.value || 0);
+    const valor = Number(document.getElementById('unif-valor')?.value || 0);
+    const vencimento = document.getElementById('unif-vencimento')?.value;
+    const formaPag = document.getElementById('unif-forma-pagamento')?.value || null;
+    const statusPag = document.getElementById('unif-status-pagamento')?.value || 'pendente';
+
+    if (!clientId) {
+        showUnifFeedback('Selecione um paciente ativo na busca antes de aplicar o plano.', true);
+        return;
+    }
+    if (!planId || qtdAdicionar <= 0) {
+        showUnifFeedback('Selecione um plano e informe uma quantidade de sessões válida.', true);
+        return;
+    }
+
+    const patient = financeiroPatientsCache.find((c) => c.id === clientId);
+    const plan = financeiroPlansCache.find((p) => p.id === planId);
+    const novoSaldoSessoes = Number(patient?.sessoes_restantes || 0) + qtdAdicionar;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    // 1. Atualiza cliente somando sessões ao saldo existente e vinculando o plano
+    const { error: errClient } = await supabaseClient
+        .from('clients')
+        .update({
+            plano_id: planId,
+            sessoes_restantes: novoSaldoSessoes
+        })
+        .eq('id', clientId)
+        .eq('clinica_id', cid);
+
+    if (errClient) {
+        showUnifFeedback('Erro ao atualizar saldo de sessões do paciente: ' + errClient.message, true);
+        return;
+    }
+
+    // 2. Cria o lançamento financeiro correspondente em `payments`
+    const { error: errPay } = await supabaseClient
+        .from('payments')
+        .insert({
+            clinica_id: cid,
+            client_id: clientId,
+            plan_id: planId,
+            descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões)`,
+            valor,
+            data_vencimento: vencimento,
+            data_pagamento: statusPag === 'pago' ? hojeIso : null,
+            forma_pagamento: formaPag,
+            status: statusPag,
+            comprovante_info: 'Gerado via atribuição/renovação de plano'
+        });
+
+    if (errPay) {
+        showUnifFeedback('Sessões somadas, mas houve erro ao criar cobrança: ' + errPay.message, true);
+        return;
+    }
+
+    let resumoLote = '';
+    const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
+
+    // 3. Se marcado, gera agendamentos recorrentes respeitando capacidade por horário e bloqueando modalidade incompatível
+    if (agendarLote) {
+        const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
+        const modalidade = document.getElementById('unif-modalidade')?.value || 'pilates';
+        const dataInicio = document.getElementById('unif-data-inicio')?.value;
+        const hora = document.getElementById('unif-hora')?.value;
+        const maxCapacidade = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
+        const diasSelecionados = Array.from(document.querySelectorAll('input[name="unif-dias"]:checked'))
+            .map((el) => Number(el.value));
+
+        if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
+            resumoLote = '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
+        } else {
+            const { data: existingApps } = await supabaseClient
+                .from('appointments')
+                .select('id, therapist_id, data_hora, modalidade, status')
+                .eq('clinica_id', cid)
+                .eq('therapist_id', therapistId)
+                .neq('status', 'cancelado');
+
+            const activeApps = existingApps || [];
+            const candidateSlots = buildRecurringSlots(dataInicio, hora, diasSelecionados, qtdAdicionar);
+
+            const toInsert = [];
+            const skippedFull = [];
+            const blockedModality = [];
+
+            for (const slotDate of candidateSlots) {
+                if (toInsert.length >= qtdAdicionar) break;
+
+                const slotIso = slotDate.toISOString();
+                const sameSlotApps = activeApps.filter((a) => a.data_hora === slotIso);
+
+                const hasIncompatible = sameSlotApps.some((a) => isIncompatibleModality(a.modalidade, modalidade));
+                if (hasIncompatible) {
+                    blockedModality.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                    continue;
+                }
+
+                if (sameSlotApps.length >= maxCapacidade) {
+                    skippedFull.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                    continue;
+                }
+
+                toInsert.push({
+                    clinica_id: cid,
+                    client_id: clientId,
+                    therapist_id: therapistId,
+                    modalidade,
+                    data_hora: slotIso,
+                    duracao_minutos: 50,
+                    status: 'agendado',
+                    observacoes: `Pacote plano ${plan?.nome || ''}`
+                });
+            }
+
+            if (toInsert.length > 0) {
+                const { error: errApps } = await supabaseClient.from('appointments').insert(toInsert);
+                if (errApps) {
+                    resumoLote = `\nErro ao inserir sessões em lote: ${errApps.message}`;
+                } else {
+                    resumoLote = `\n${toInsert.length} sessão(ões) agendada(s) em lote.`;
+                }
+            } else {
+                resumoLote = '\nNenhuma sessão inserida no lote.';
+            }
+
+            if (blockedModality.length > 0) {
+                resumoLote += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
+            }
+            if (skippedFull.length > 0) {
+                resumoLote += `\nHorário lotado (limite ${maxCapacidade}/horário — pendente de encaixe): ${skippedFull.join(', ')}.`;
+            }
+        }
+    }
+
+    showUnifFeedback(`Plano aplicado! Novo saldo do paciente: ${novoSaldoSessoes} sessão(ões).${resumoLote}`);
+    document.getElementById('form-plano-unificado')?.reset();
+    document.getElementById('unif-client-id').value = '';
+    document.getElementById('unif-saldo-atual-info').textContent = '';
+    toggleUnifBatchFields();
+    await loadFinanceiroData();
+}
 async function handleSavePayment(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -2278,8 +2536,8 @@ function resetSystemViewsState() {
     if (listaEvo) {
         listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
     }
-}
-// 4. Financeiro (limpa formulário, busca, sugestões e filtros)
+
+    // 4. Financeiro e Fluxo Unificado de Planos
     document.getElementById('form-cad-financeiro')?.reset();
     document.getElementById('fin-feedback')?.classList.add('hidden');
     const finClientId = document.getElementById('fin-client-id');
@@ -2295,3 +2553,20 @@ function resetSystemViewsState() {
     if (finListSearch) finListSearch.value = '';
     const finFilterStatus = document.getElementById('fin-filter-status');
     if (finFilterStatus) finFilterStatus.value = 'all';
+
+    // Limpa o formulário de Atribuir / Renovar Plano & Recorrência
+    document.getElementById('form-plano-unificado')?.reset();
+    document.getElementById('unif-feedback')?.classList.add('hidden');
+    const unifClientId = document.getElementById('unif-client-id');
+    if (unifClientId) unifClientId.value = '';
+    const unifSearch = document.getElementById('unif-cliente-search');
+    if (unifSearch) unifSearch.value = '';
+    const unifSug = document.getElementById('unif-cliente-suggestions');
+    if (unifSug) {
+        unifSug.innerHTML = '';
+        unifSug.classList.add('hidden');
+    }
+    const unifSaldoInfo = document.getElementById('unif-saldo-atual-info');
+    if (unifSaldoInfo) unifSaldoInfo.textContent = '';
+    document.getElementById('unif-batch-fields')?.classList.add('hidden');
+}
