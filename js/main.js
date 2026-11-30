@@ -647,7 +647,7 @@ function cancelCadastroEdit(type) {
     }
 }
 
-// Preenche o formulário de clientes com os dados existentes para edição
+// Preenche o formulário de clientes com os dados existentes para edição (sem plano/sessões no cadastro)
 function startEditClient(clientId) {
     const cli = cachedClientes.find((c) => c.id === clientId);
     if (!cli) return;
@@ -657,9 +657,8 @@ function startEditClient(clientId) {
     document.getElementById('cli-email').value = cli.email || '';
     document.getElementById('cli-telefone').value = cli.telefone || '';
     if (document.getElementById('cli-cpf')) document.getElementById('cli-cpf').value = cli.cpf || '';
-    document.getElementById('cli-plano-id').value = cli.plano_id || '';
-    document.getElementById('cli-terapeuta-id').value = cli.terapeuta_id || '';
-    document.getElementById('cli-sessoes').value = cli.sessoes_restantes ?? 0;
+    if (document.getElementById('cli-data-nascimento')) document.getElementById('cli-data-nascimento').value = cli.data_nascimento || '';
+    if (document.getElementById('cli-contato-emergencia')) document.getElementById('cli-contato-emergencia').value = cli.contato_emergencia || '';
     document.getElementById('cli-endereco').value = cli.endereco || '';
     document.getElementById('cli-obs').value = cli.observacoes_clinicas || '';
 
@@ -722,46 +721,6 @@ async function toggleCadastroAtivo(table, id, currentAtivo) {
     await loadCadastrosData();
 }
 
-// Vincula ou renova um plano em um cliente já cadastrado, somando as sessões sem duplicar o paciente
-async function applyPlanToExistingClient(clientId, selectId) {
-    if (!supabaseClient || !clientId) return;
-    const sel = document.getElementById(selectId);
-    const planId = sel?.value;
-    if (!planId) {
-        alert('Selecione um plano para vincular ou renovar.');
-        return;
-    }
-
-    const [{ data: plan, error: errPlan }, { data: client, error: errCli }] = await Promise.all([
-        supabaseClient.from('plans').select('id, nome, qtd_sessoes, valor').eq('id', planId).single(),
-        supabaseClient.from('clients').select('id, nome, sessoes_restantes').eq('id', clientId).single()
-    ]);
-
-    if (errPlan || !plan || errCli || !client) {
-        alert('Não foi possível carregar os dados do plano ou do cliente.');
-        return;
-    }
-
-    const novasSessoes = Number(client.sessoes_restantes ?? 0) + Number(plan.qtd_sessoes ?? 0);
-
-    const { error: errUpdate } = await supabaseClient
-        .from('clients')
-        .update({
-            plano_id: plan.id,
-            sessoes_restantes: novasSessoes,
-            ativo: true
-        })
-        .eq('id', clientId);
-
-    if (errUpdate) {
-        alert('Erro ao atualizar plano do cliente: ' + errUpdate.message);
-        return;
-    }
-
-    alert(`Plano "${plan.nome}" aplicado a ${client.nome}! Saldo atual: ${novasSessoes} sessões.`);
-    await loadCadastrosData();
-}
-
 // Filtra clientes por clique no resumo ou por busca (não exibe a base inteira sem filtro/busca)
 function filterClientesList() {
     const listaClientes = document.getElementById('lista-clientes');
@@ -802,8 +761,6 @@ function filterClientesList() {
 
     listaClientes.innerHTML = matches.map((c) => {
         const isAtivo = c.ativo !== false;
-        const planOptionsHtml = '<option value="">Trocar / Renovar plano...</option>' +
-            (cachedPlanos || []).map((p) => `<option value="${p.id}">${p.nome} (+${p.qtd_sessoes} sessões)</option>`).join('');
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
@@ -817,16 +774,10 @@ function filterClientesList() {
                     </div>
                     <p class="text-xs text-inkMuted">${c.email} ${c.telefone ? '• ' + c.telefone : ''}</p>
                     <p class="text-xs text-olive font-medium mt-0.5">
-                        Plano: ${c.plans?.nome || 'Sem plano / Avulso'} • Terapeuta: ${c.therapists?.nome || 'Não definido'} • Sessões: ${c.sessoes_restantes ?? 0}
+                        Plano: ${c.plans?.nome || 'Sem plano / Avulso'} • Sessões: ${c.sessoes_restantes ?? 0}
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
-                    <select id="cli-renew-plan-${c.id}" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
-                        ${planOptionsHtml}
-                    </select>
-                    <button type="button" onclick="applyPlanToExistingClient('${c.id}', 'cli-renew-plan-${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
-                        Aplicar Plano
-                    </button>
                     <button type="button" onclick="goToAgendaForClient('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
                         <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar
                     </button>
@@ -921,13 +872,6 @@ async function loadCadastrosData() {
     cachedPlanos = planos || [];
 
     const listaPlanos = document.getElementById('lista-planos');
-    const selectPlano = document.getElementById('cli-plano-id');
-
-    if (selectPlano) {
-        selectPlano.innerHTML = '<option value="">Sem plano / Avulso</option>' +
-            cachedPlanos.map((p) => `<option value="${p.id}">${p.nome} (${p.modalidade.toUpperCase()} - R$ ${Number(p.valor).toFixed(2)})</option>`).join('');
-    }
-
     if (listaPlanos) {
         listaPlanos.innerHTML = cachedPlanos.length === 0
             ? '<p class="text-xs text-inkMuted">Nenhum plano cadastrado.</p>'
@@ -945,7 +889,7 @@ async function loadCadastrosData() {
             `).join('');
     }
 
-    // 2. Terapeutas (resumo + select + busca sob demanda)
+    // 2. Terapeutas (resumo + busca sob demanda)
     const { data: terapeutas, error: errTer } = await supabaseClient
         .from('therapists')
         .select('*')
@@ -966,13 +910,6 @@ async function loadCadastrosData() {
     if (terStatAtivos) terStatAtivos.textContent = terAtivos;
     if (terStatInativos) terStatInativos.textContent = terInativos;
 
-    const selectTerapeuta = document.getElementById('cli-terapeuta-id');
-    if (selectTerapeuta) {
-        selectTerapeuta.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
-            cachedTerapeutas
-                .filter((t) => t.ativo !== false)
-                .map((t) => `<option value="${t.id}">${t.nome}${t.crefito ? ' (' + t.crefito + ')' : ''}</option>`).join('');
-    }
     filterTerapeutasList();
 
     // 3. Clientes (resumo + busca sob demanda)
@@ -1080,27 +1017,30 @@ async function handleSaveTherapist(event) {
     loadCadastrosData();
 }
 
-// Insere ou atualiza um cliente na tabela `clients`
+// Insere ou atualiza um cliente na tabela `clients` (sem plano/sessões no cadastro, com nascimento e contato de emergência)
 async function handleSaveClient(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
 
-    const planoId = document.getElementById('cli-plano-id').value || null;
-    const terapeutaId = document.getElementById('cli-terapeuta-id').value || null;
     const cpf = document.getElementById('cli-cpf')?.value.trim() || null;
+    const dataNascimento = document.getElementById('cli-data-nascimento')?.value || null;
+    const contatoEmergencia = document.getElementById('cli-contato-emergencia')?.value.trim() || null;
 
     const payload = {
         clinica_id: currentUserProfile.clinica_id,
         nome: document.getElementById('cli-nome').value.trim(),
         email: document.getElementById('cli-email').value.trim().toLowerCase(),
         telefone: document.getElementById('cli-telefone').value.trim() || null,
-        plano_id: planoId,
-        terapeuta_id: terapeutaId,
-        sessoes_restantes: Number(document.getElementById('cli-sessoes').value) || 0,
+        data_nascimento: dataNascimento,
+        contato_emergencia: contatoEmergencia,
         endereco: document.getElementById('cli-endereco').value.trim() || null,
         observacoes_clinicas: document.getElementById('cli-obs').value.trim() || null
     };
-    if (!editingClientId) payload.ativo = true;
+    if (!editingClientId) {
+        payload.ativo = true;
+        payload.sessoes_restantes = 0;
+        payload.creditos_reposicao = 0;
+    }
     if (cpf) payload.cpf = cpf;
 
     let result;
@@ -2863,7 +2803,6 @@ function resetSystemViewsState() {
         listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
     }
 
-    document.getElementById('form-cad-financeiro')?.reset();
     document.getElementById('fin-feedback')?.classList.add('hidden');
     const finClientId = document.getElementById('fin-client-id');
     if (finClientId) finClientId.value = '';
