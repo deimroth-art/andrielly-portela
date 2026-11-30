@@ -1360,7 +1360,7 @@ async function loadPublicPosts() {
     }).join('');
 }
 /* ==========================================================================
-   8. MÓDULO DE AGENDA E CONTROLE DE SESSÕES / REPOSIÇÕES
+   8. MÓDULO DE AGENDA, REMARCAÇÃO EM BLOCO E CONTROLE DE SESSÕES / REPOSIÇÕES
    ========================================================================== */
 
 let agendaStatusCache = {};
@@ -1466,7 +1466,15 @@ async function loadAgendaData() {
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
     }
 
-    // Exibe apenas agendamentos em aberto ('agendado'); realizado, falta e remarcado saem da lista
+    const selLoteTer = document.getElementById('ag-lote-terapeuta-id');
+    if (selLoteTer) {
+        selLoteTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
+            (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+    }
+
+    // Exibe apenas agendamentos em aberto ('agendado'); remarcado e falta saem da lista
     let query = supabaseClient
         .from('appointments')
         .select('*, clients(id, nome, sessoes_restantes, creditos_reposicao), therapists(nome)')
@@ -1522,9 +1530,8 @@ async function loadAgendaData() {
                 <div class="flex items-center gap-2 self-start sm:self-center">
                     <select onchange="updateAppointmentStatus('${item.id}', '${item.client_id || ''}', this.value)" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
                         <option value="agendado" ${item.status === 'agendado' ? 'selected' : ''}>Agendado</option>
-                        <option value="realizado" ${item.status === 'realizado' ? 'selected' : ''}>Realizado</option>
-                        <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
                         <option value="remarcado" ${item.status === 'remarcado' ? 'selected' : ''}>Remarcado</option>
+                        <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
                     </select>
                     <button type="button" onclick="deleteAppointment('${item.id}', '${item.client_id || ''}', '${item.status}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal">
                         Excluir
@@ -1535,7 +1542,7 @@ async function loadAgendaData() {
     }).join('');
 }
 
-// Ajusta saldo de sessões / créditos de reposição conforme transição de status
+// Ajusta saldo de sessões / créditos de reposição conforme transição de status na agenda
 async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     if (!clientId || oldStatus === newStatus) return;
 
@@ -1554,46 +1561,37 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
     let sessoes = Number(client.sessoes_restantes ?? 0);
     let reposicoes = Number(client.creditos_reposicao ?? 0);
 
-    // Estorna caso estivesse saindo de status que já havia consumido sessão
-    if (oldStatus === 'realizado' || oldStatus === 'falta_sem_aviso') {
+    // Se estava 'remarcado' e voltou para 'agendado', devolve a sessão e tira a reposição
+    if (oldStatus === 'remarcado' && newStatus === 'agendado') {
+        reposicoes = Math.max(0, reposicoes - 1);
         sessoes += 1;
     }
 
-    // Estorna crédito de reposição caso estivesse saindo de 'remarcado'
-    if (oldStatus === 'remarcado') {
-        reposicoes = Math.max(0, reposicoes - 1);
-    }
-
-    if (newStatus === 'realizado') {
-        // Consome apenas do saldo de sessões, sem descontar créditos de reposição
-        sessoes = Math.max(0, sessoes - 1);
-    } else if (newStatus === 'falta_sem_aviso') {
-        // Falta sem aviso não consome crédito de reposição
-        sessoes = Math.max(0, sessoes - 1);
-    } else if (newStatus === 'remarcado') {
-        // Libera +1 crédito de reposição para reagendamento futuro e retira da lista principal
+    if (newStatus === 'remarcado') {
+        // Move 1 sessão disponível para 1 crédito de reposição sem inflar o total do pacote
+        if (sessoes > 0) {
+            sessoes -= 1;
+        }
         reposicoes += 1;
+    } else if (newStatus === 'falta_sem_aviso') {
+        // Falta sem aviso consome sessão do saldo sem dar crédito de reposição
+        sessoes = Math.max(0, sessoes - 1);
     }
 
-    const { data: updatedClient, error: errUpdate } = await supabaseClient
+    const { error: errUpdate } = await supabaseClient
         .from('clients')
         .update({
             sessoes_restantes: sessoes,
             creditos_reposicao: reposicoes
         })
-        .eq('id', clientId)
-        .select('id, sessoes_restantes, creditos_reposicao');
+        .eq('id', clientId);
 
     if (errUpdate) {
         console.error('Erro ao atualizar saldo do cliente:', errUpdate);
         alert('Erro ao atualizar saldo de sessões: ' + errUpdate.message);
-        return;
-    }
-
-    if (!updatedClient || updatedClient.length === 0) {
-        alert('O status foi salvo, mas a tabela clients bloqueou o UPDATE do saldo (verifique a política RLS de UPDATE em clients).');
     }
 }
+
 // Calcula quantos novos agendamentos ativos o cliente ainda pode ter com base no saldo e nos agendamentos já marcados
 async function getClientSchedulableCapacity(clientId) {
     if (!supabaseClient || !clientId) return 0;
@@ -1619,9 +1617,9 @@ async function getClientSchedulableCapacity(clientId) {
     return Math.max(0, saldoTotal - jaAgendados);
 }
 
-// Consome 1 crédito de reposição quando o agendamento é criado usando reposição liberada
-async function consumeReplacementCreditIfNeeded(clientId, status) {
-    if (!clientId || (status !== 'agendado' && status !== 'remarcado')) return;
+// Consome 1 crédito de reposição quando o novo agendamento entra usando vaga de reposição
+async function consumeReplacementCreditIfNeeded(clientId) {
+    if (!clientId) return;
 
     const { data: client, error } = await supabaseClient
         .from('clients')
@@ -1642,12 +1640,158 @@ async function consumeReplacementCreditIfNeeded(clientId, status) {
 
     const totalAgendados = Number(agendadosCount ?? 0);
 
-    // Se o número de agendamentos ativos ultrapassou o saldo base de sessões, consome 1 crédito de reposição
+    // Se o agendamento criado excedeu as sessões restantes do plano, consome 1 crédito de reposição
     if (reposicoes > 0 && totalAgendados > sessoes) {
         await supabaseClient
             .from('clients')
             .update({ creditos_reposicao: Math.max(0, reposicoes - 1) })
             .eq('id', clientId);
+    }
+}
+
+// Agenda sessões/remarcações em bloco para um paciente dentro do saldo/reposições disponíveis
+async function scheduleBatchForClient({
+    clientId,
+    therapistId,
+    modalidade = 'pilates',
+    startDateStr,
+    timeStr,
+    weekdays = [],
+    maxSessions = null,
+    maxCapacity = 3,
+    observacoes = 'Agendamento / remarcação em bloco'
+}) {
+    if (!supabaseClient || !currentUserProfile?.clinica_id) {
+        return { ok: false, message: 'Sessão ou clínica não identificada.' };
+    }
+    if (!clientId || !therapistId || !startDateStr || !timeStr || weekdays.length === 0) {
+        return { ok: false, message: 'Preencha paciente, terapeuta, data inicial, horário e ao menos um dia da semana.' };
+    }
+
+    const cid = currentUserProfile.clinica_id;
+    const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
+
+    if (vagasDisponiveis <= 0) {
+        return {
+            ok: false,
+            message: 'Bloqueado: o paciente não possui saldo de sessões ou créditos de reposição disponíveis para novos agendamentos.'
+        };
+    }
+
+    const limiteSessoes = maxSessions && Number(maxSessions) > 0
+        ? Math.min(Number(maxSessions), vagasDisponiveis)
+        : vagasDisponiveis;
+
+    const { data: existingApps, error: errExisting } = await supabaseClient
+        .from('appointments')
+        .select('id, therapist_id, data_hora, modalidade, status')
+        .eq('clinica_id', cid)
+        .eq('therapist_id', therapistId)
+        .neq('status', 'cancelado');
+
+    if (errExisting) {
+        return { ok: false, message: 'Erro ao consultar horários existentes: ' + errExisting.message };
+    }
+
+    const activeApps = existingApps || [];
+    const candidateSlots = buildRecurringSlots(startDateStr, timeStr, weekdays, limiteSessoes);
+
+    const toInsert = [];
+    const skippedFull = [];
+    const blockedModality = [];
+
+    for (const slotDate of candidateSlots) {
+        if (toInsert.length >= limiteSessoes) break;
+
+        const slotIso = slotDate.toISOString();
+        const sameSlotApps = activeApps.filter((a) => a.data_hora === slotIso);
+
+        if (sameSlotApps.some((a) => isIncompatibleModality(a.modalidade, modalidade))) {
+            blockedModality.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+            continue;
+        }
+
+        if (sameSlotApps.length >= maxCapacity) {
+            skippedFull.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+            continue;
+        }
+
+        toInsert.push({
+            clinica_id: cid,
+            client_id: clientId,
+            therapist_id: therapistId,
+            modalidade,
+            data_hora: slotIso,
+            duracao_minutos: 50,
+            status: 'agendado',
+            observacoes
+        });
+    }
+
+    if (toInsert.length === 0) {
+        return {
+            ok: false,
+            message: 'Nenhuma data foi agendada (verifique limite por horário ou modalidade incompatível).'
+        };
+    }
+
+    const { error: errInsert } = await supabaseClient.from('appointments').insert(toInsert);
+    if (errInsert) {
+        return { ok: false, message: 'Erro ao salvar sessões em bloco: ' + errInsert.message };
+    }
+
+    for (let i = 0; i < toInsert.length; i++) {
+        await consumeReplacementCreditIfNeeded(clientId);
+    }
+
+    let msg = `${toInsert.length} sessão(ões)/reposição(ões) agendada(s) em bloco com sucesso.`;
+    if (blockedModality.length > 0) {
+        msg += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
+    }
+    if (skippedFull.length > 0) {
+        msg += `\nHorário lotado (limite ${maxCapacity}/horário): ${skippedFull.join(', ')}.`;
+    }
+
+    await loadAgendaData();
+    return { ok: true, message: msg };
+}
+
+// Dispara o agendamento/remarcação em bloco a partir do formulário da Agenda (se existir no HTML)
+async function handleAgendaBatchSchedule(event) {
+    if (event) event.preventDefault();
+    const feedback = document.getElementById('ag-lote-feedback') || document.getElementById('ag-feedback');
+    const clientId = document.getElementById('ag-cliente-id')?.value;
+    const therapistId = document.getElementById('ag-lote-terapeuta-id')?.value || document.getElementById('ag-terapeuta-id')?.value;
+    const modalidade = document.getElementById('ag-lote-modalidade')?.value || document.getElementById('ag-modalidade')?.value || 'pilates';
+    const startDateStr = document.getElementById('ag-lote-data-inicio')?.value;
+    const timeStr = document.getElementById('ag-lote-hora')?.value;
+    const qtdRaw = document.getElementById('ag-lote-qtd')?.value;
+    const maxSessions = qtdRaw ? Number(qtdRaw) : null;
+    const maxCapacity = Math.max(1, Number(document.getElementById('ag-lote-capacidade')?.value || 3));
+    const weekdays = Array.from(document.querySelectorAll('input[name="ag-lote-dias"]:checked')).map((el) => Number(el.value));
+
+    const result = await scheduleBatchForClient({
+        clientId,
+        therapistId,
+        modalidade,
+        startDateStr,
+        timeStr,
+        weekdays,
+        maxSessions,
+        maxCapacity,
+        observacoes: 'Agendamento / remarcação em bloco na agenda'
+    });
+
+    if (feedback) {
+        feedback.textContent = result.message;
+        feedback.className = result.ok
+            ? 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium whitespace-pre-line'
+            : 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium whitespace-pre-line';
+        feedback.classList.remove('hidden');
+    }
+
+    if (result.ok) {
+        document.getElementById('form-agenda-lote')?.reset();
     }
 }
 
@@ -1660,7 +1804,8 @@ async function handleSaveAppointment(event) {
     const inicioRaw = document.getElementById('ag-inicio').value;
     const inicioIso = new Date(inicioRaw).toISOString();
     const clientId = document.getElementById('ag-cliente-id').value;
-    const status = document.getElementById('ag-status').value;
+    const rawStatus = document.getElementById('ag-status').value;
+    const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
 
     if (status === 'agendado' || status === 'remarcado') {
         const vagasDisponiveis = await getClientSchedulableCapacity(clientId);
@@ -1694,9 +1839,9 @@ async function handleSaveAppointment(event) {
         return;
     }
 
-    if (status === 'agendado' || status === 'remarcado') {
-        await consumeReplacementCreditIfNeeded(clientId, status);
-    } else if (status === 'realizado' || status === 'falta_sem_aviso') {
+    if (status === 'agendado') {
+        await consumeReplacementCreditIfNeeded(clientId);
+    } else if (status === 'remarcado' || status === 'falta_sem_aviso') {
         await adjustClientSessionBalance(clientId, 'agendado', status);
     }
 
@@ -1708,7 +1853,6 @@ async function handleSaveAppointment(event) {
     }
     await loadAgendaData();
 }
-
 
 // Atualiza o status de um agendamento existente e sincroniza o saldo/vagas do cliente
 async function updateAppointmentStatus(id, clientId, newStatus) {
@@ -1745,7 +1889,7 @@ async function updateAppointmentStatus(id, clientId, newStatus) {
     await loadAgendaData();
 }
 
-// Exclui um agendamento: se estava 'agendado', libera +1 crédito para reagendamento da data
+// Exclui um agendamento: se estava 'agendado' e sem sessões disponíveis, libera 1 crédito de reposição
 async function deleteAppointment(id, clientId, currentStatus) {
     if (!supabaseClient || !id) return;
 
@@ -1767,11 +1911,11 @@ async function deleteAppointment(id, clientId, currentStatus) {
     if (effectiveClientId && effectiveStatus === 'agendado') {
         const { data: client } = await supabaseClient
             .from('clients')
-            .select('id, creditos_reposicao')
+            .select('id, sessoes_restantes, creditos_reposicao')
             .eq('id', effectiveClientId)
             .single();
 
-        if (client) {
+        if (client && Number(client.sessoes_restantes ?? 0) === 0) {
             const nextReposicoes = Number(client.creditos_reposicao ?? 0) + 1;
             await supabaseClient
                 .from('clients')
@@ -1782,7 +1926,6 @@ async function deleteAppointment(id, clientId, currentStatus) {
 
     await loadAgendaData();
 }
-
 
 /* ==========================================================================
    9. MÓDULO DE PRONTUÁRIO / ATENDIMENTO & EVOLUÇÃO CLÍNICA
@@ -1990,19 +2133,47 @@ async function handleSaveEvolution(event) {
         return;
     }
 
+    const therapistId = document.getElementById('evo-terapeuta-id').value || null;
+    const appointmentId = document.getElementById('evo-appointment-id').value || null;
+    const tipoRegistro = document.getElementById('evo-tipo-registro').value;
+    const descricaoClinica = document.getElementById('evo-descricao-clinica').value.trim();
+    const orientacoesCliente = document.getElementById('evo-orientacoes-cliente').value.trim() || null;
+
     const { error } = await supabaseClient.from('evolutions').insert({
         clinica_id: currentUserProfile.clinica_id,
         client_id: currentEvolutionClientId,
-        therapist_id: document.getElementById('evo-terapeuta-id').value || null,
-        appointment_id: document.getElementById('evo-appointment-id').value || null,
-        tipo_registro: document.getElementById('evo-tipo-registro').value,
-        descricao_clinica: document.getElementById('evo-descricao-clinica').value.trim(),
-        orientacoes_cliente: document.getElementById('evo-orientacoes-cliente').value.trim() || null
+        therapist_id: therapistId,
+        appointment_id: appointmentId,
+        tipo_registro: tipoRegistro,
+        descricao_clinica: descricaoClinica,
+        orientacoes_cliente: orientacoesCliente
     });
 
     if (error) {
         showEvolutionFeedback('Erro ao salvar no prontuário: ' + error.message, true);
         return;
+    }
+
+    if (appointmentId) {
+        await supabaseClient
+            .from('appointments')
+            .update({ status: 'realizado' })
+            .eq('id', appointmentId);
+    }
+
+    if (tipoRegistro === 'evolucao' || tipoRegistro === 'avaliacao_inicial') {
+        const { data: cliData } = await supabaseClient
+            .from('clients')
+            .select('id, sessoes_restantes')
+            .eq('id', currentEvolutionClientId)
+            .single();
+
+        if (cliData && Number(cliData.sessoes_restantes ?? 0) > 0) {
+            await supabaseClient
+                .from('clients')
+                .update({ sessoes_restantes: Number(cliData.sessoes_restantes) - 1 })
+                .eq('id', currentEvolutionClientId);
+        }
     }
 
     document.getElementById('form-cad-evolucao').reset();
