@@ -1594,7 +1594,6 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus) {
         alert('O status foi salvo, mas a tabela clients bloqueou o UPDATE do saldo (verifique a política RLS de UPDATE em clients).');
     }
 }
-
 // Calcula quantos novos agendamentos ativos o cliente ainda pode ter com base no saldo e nos agendamentos já marcados
 async function getClientSchedulableCapacity(clientId) {
     if (!supabaseClient || !clientId) return 0;
@@ -1612,9 +1611,44 @@ async function getClientSchedulableCapacity(clientId) {
             .eq('status', 'agendado')
     ]);
 
-    const saldoTotal = Number(client?.sessoes_restantes ?? 0) + Number(client?.creditos_reposicao ?? 0);
+    const sessoes = Number(client?.sessoes_restantes ?? 0);
+    const reposicoes = Number(client?.creditos_reposicao ?? 0);
+    const saldoTotal = sessoes + reposicoes;
     const jaAgendados = (activeApps || []).length;
+
     return Math.max(0, saldoTotal - jaAgendados);
+}
+
+// Consome 1 crédito de reposição quando o agendamento é criado usando reposição liberada
+async function consumeReplacementCreditIfNeeded(clientId, status) {
+    if (!clientId || (status !== 'agendado' && status !== 'remarcado')) return;
+
+    const { data: client, error } = await supabaseClient
+        .from('clients')
+        .select('id, sessoes_restantes, creditos_reposicao')
+        .eq('id', clientId)
+        .single();
+
+    if (error || !client) return;
+
+    const sessoes = Number(client.sessoes_restantes ?? 0);
+    const reposicoes = Number(client.creditos_reposicao ?? 0);
+
+    const { count: agendadosCount } = await supabaseClient
+        .from('appointments')
+        .select('id', { count: 'exact', head: true })
+        .eq('client_id', clientId)
+        .eq('status', 'agendado');
+
+    const totalAgendados = Number(agendadosCount ?? 0);
+
+    // Se o número de agendamentos ativos ultrapassou o saldo base de sessões, consome 1 crédito de reposição
+    if (reposicoes > 0 && totalAgendados > sessoes) {
+        await supabaseClient
+            .from('clients')
+            .update({ creditos_reposicao: Math.max(0, reposicoes - 1) })
+            .eq('id', clientId);
+    }
 }
 
 // Salva um novo agendamento na tabela `appointments` respeitando o limite de sessões disponíveis
@@ -1660,7 +1694,9 @@ async function handleSaveAppointment(event) {
         return;
     }
 
-    if (status === 'realizado' || status === 'falta_sem_aviso' || status === 'remarcado') {
+    if (status === 'agendado' || status === 'remarcado') {
+        await consumeReplacementCreditIfNeeded(clientId, status);
+    } else if (status === 'realizado' || status === 'falta_sem_aviso') {
         await adjustClientSessionBalance(clientId, 'agendado', status);
     }
 
@@ -1672,6 +1708,7 @@ async function handleSaveAppointment(event) {
     }
     await loadAgendaData();
 }
+
 
 // Atualiza o status de um agendamento existente e sincroniza o saldo/vagas do cliente
 async function updateAppointmentStatus(id, clientId, newStatus) {
