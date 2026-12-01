@@ -603,7 +603,6 @@ function getClientModalityBalance(client, mod) {
         };
     }
 
-    // Fallback caso algum registro antigo só tenha os campos gerais
     const planMod = normalizeModality(client.plans?.modalidade);
     if (planMod === m) {
         return {
@@ -657,6 +656,32 @@ function setTerapeutaSummaryFilter(filterKey) {
 
 function onlyDigits(val) {
     return (val || '').replace(/\D/g, '');
+}
+
+// Helper padrão de sugestões de pacientes (mesmo visual da Evolução)
+function renderPatientSuggestionRows(patients, onSelectCallBuilder) {
+    return patients.slice(0, 8).map((c) => {
+        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
+        const statusLabel = c.ativo === false ? 'Inativo' : 'Ativo';
+        return `
+            <button type="button" onclick="${onSelectCallBuilder(c)}" class="cursor-pointer w-full text-left px-3.5 py-2.5 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
+                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
+                <span class="text-[11px] text-inkMuted shrink-0">${statusLabel}</span>
+            </button>
+        `;
+    }).join('');
+}
+
+function selectClienteSearchSuggestion(clientId) {
+    const cli = cachedClientes.find((c) => c.id === clientId);
+    const input = document.getElementById('cli-search-input');
+    const sugBox = document.getElementById('cli-search-suggestions');
+    if (input && cli) input.value = cli.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+    filterClientesList();
 }
 
 function switchCadastroSubTab(subTab) {
@@ -727,7 +752,6 @@ function renderClientEditBalancesBox(clientObj, isZeroedPending) {
     `;
 }
 
-// Zera na tela os saldos de todas as modalidades e marca plano para desvinculação (salva ao clicar em Atualizar Cliente)
 function zeroClientBalancesInForm() {
     if (!editingClientId) return;
     pendingZeroClientData = true;
@@ -832,6 +856,7 @@ function formatBirthDateBR(dateStr) {
 
 function filterClientesList() {
     const listaClientes = document.getElementById('lista-clientes');
+    const sugBox = document.getElementById('cli-search-suggestions');
     if (!listaClientes) return;
 
     const rawQuery = (document.getElementById('cli-search-input')?.value || '').trim().toLowerCase();
@@ -839,6 +864,10 @@ function filterClientesList() {
     const hasFilter = Boolean(activeClienteSummaryFilter) || Boolean(rawQuery);
 
     if (!hasFilter) {
+        if (sugBox) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        }
         listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Clique em um indicador acima ou digite o nome, e-mail ou CPF para consultar.</p>';
         return;
     }
@@ -861,6 +890,19 @@ function filterClientesList() {
         const cpfMatch = digitQuery.length >= 1 && cpfDigits.includes(digitQuery);
         return nomeMatch || emailMatch || cpfMatch;
     });
+
+    if (sugBox) {
+        if (!rawQuery) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        } else if (matches.length === 0) {
+            sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
+            sugBox.classList.remove('hidden');
+        } else {
+            sugBox.innerHTML = renderPatientSuggestionRows(matches, (c) => `selectClienteSearchSuggestion('${c.id}')`);
+            sugBox.classList.remove('hidden');
+        }
+    }
 
     if (matches.length === 0) {
         listaClientes.innerHTML = '<p class="text-xs text-inkMuted">Nenhum cliente encontrado para esse filtro/busca.</p>';
@@ -1431,6 +1473,7 @@ async function loadPublicPosts() {
         `;
     }).join('');
 }
+
 /* ==========================================================================
    8. MÓDULO DE AGENDA, REMARCAÇÃO EM BLOCO E CONTROLE DE SESSÕES / REPOSIÇÕES
    ========================================================================== */
@@ -1491,19 +1534,10 @@ function filterAgendaClients() {
             sugBox.innerHTML = '';
             sugBox.classList.add('hidden');
         } else if (filtered.length === 0) {
-            sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+            sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
             sugBox.classList.remove('hidden');
         } else {
-            sugBox.innerHTML = filtered.slice(0, 8).map((c) => {
-                const bal = getClientModalityBalance(c, mod);
-                const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
-                return `
-                    <button type="button" onclick="selectAgendaClientSuggestion('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
-                        <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
-                        <span class="text-[11px] text-olive shrink-0">${bal.sessoes} sess. / ${bal.reposicoes} remarc.</span>
-                    </button>
-                `;
-            }).join('');
+            sugBox.innerHTML = renderPatientSuggestionRows(filtered, (c) => `selectAgendaClientSuggestion('${c.id}')`);
             sugBox.classList.remove('hidden');
         }
     }
@@ -1635,7 +1669,6 @@ async function loadAgendaData() {
     }).join('');
 }
 
-// Ajusta saldo de sessões e remarcações da modalidade específica conforme transição de status
 async function adjustClientSessionBalance(clientId, oldStatus, newStatus, modalidade = 'pilates') {
     if (!clientId || oldStatus === newStatus) return;
     const mod = normalizeModality(modalidade);
@@ -1826,6 +1859,7 @@ async function scheduleBatchForClient({
 
     const { error: errInsert } = await supabaseClient.from('appointments').insert(toInsert);
     if (errInsert) {
+        console.error('Erro ao inserir agendamentos em lote:', errInsert, toInsert);
         return { ok: false, message: 'Erro ao salvar sessões em bloco: ' + errInsert.message };
     }
 
@@ -1979,6 +2013,7 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
     await adjustClientSessionBalance(effectiveClientId, prevStatus, newStatus, effectiveMod);
     await loadAgendaData();
 }
+
 
 
 /* ==========================================================================
@@ -2288,20 +2323,12 @@ function filterFinanceiroPatients() {
     });
 
     if (matches.length === 0) {
-        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente encontrado.</div>';
+        sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
         sugBox.classList.remove('hidden');
         return;
     }
 
-    sugBox.innerHTML = matches.slice(0, 8).map((c) => {
-        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
-        return `
-            <button type="button" onclick="selectFinanceiroPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
-                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
-                <span class="text-[11px] text-inkMuted shrink-0">${c.ativo === false ? 'Inativo' : 'Ativo'}</span>
-            </button>
-        `;
-    }).join('');
+    sugBox.innerHTML = renderPatientSuggestionRows(matches, (c) => `selectFinanceiroPatient('${c.id}')`);
     sugBox.classList.remove('hidden');
 }
 
@@ -2359,6 +2386,44 @@ function updateFinanceiroSummary(payments) {
     if (document.getElementById('fin-stat-areceber')) document.getElementById('fin-stat-areceber').textContent = formatCurrencyBRL(aReceber);
     if (document.getElementById('fin-stat-recebido')) document.getElementById('fin-stat-recebido').textContent = formatCurrencyBRL(recebido);
     if (document.getElementById('fin-stat-abertos')) document.getElementById('fin-stat-abertos').textContent = String(abertos);
+}
+
+function onFinanceiroListSearchInput() {
+    const sugBox = document.getElementById('fin-list-suggestions');
+    const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (sugBox) {
+        if (!rawQuery) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        } else {
+            const matches = financeiroPatientsCache.filter((c) => {
+                const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+                const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+                return nomeMatch || cpfMatch;
+            });
+
+            sugBox.innerHTML = matches.length === 0
+                ? '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>'
+                : renderPatientSuggestionRows(matches, (c) => `selectFinanceiroListPatient('${c.id}')`);
+            sugBox.classList.remove('hidden');
+        }
+    }
+
+    renderFinanceiroList();
+}
+
+function selectFinanceiroListPatient(clientId) {
+    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
+    const input = document.getElementById('fin-list-search');
+    const sugBox = document.getElementById('fin-list-suggestions');
+    if (input && pat) input.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+    renderFinanceiroList();
 }
 
 function renderFinanceiroList() {
@@ -2535,20 +2600,12 @@ function filterUnifPatients() {
     });
 
     if (matches.length === 0) {
-        sugBox.innerHTML = '<div class="px-3 py-2 text-inkMuted">Nenhum paciente ativo encontrado.</div>';
+        sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente ativo encontrado.</div>';
         sugBox.classList.remove('hidden');
         return;
     }
 
-    sugBox.innerHTML = matches.slice(0, 8).map((c) => {
-        const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
-        return `
-            <button type="button" onclick="selectUnifPatient('${c.id}')" class="cursor-pointer w-full text-left px-3 py-2 hover:bg-blush/60 text-oliveDark flex items-center justify-between gap-2 transition">
-                <span class="font-semibold truncate">${c.nome}${cpfLabel}</span>
-                <span class="text-[11px] text-olive shrink-0">${getClientTotalSessions(c)} sess.</span>
-            </button>
-        `;
-    }).join('');
+    sugBox.innerHTML = renderPatientSuggestionRows(matches, (c) => `selectUnifPatient('${c.id}')`);
     sugBox.classList.remove('hidden');
 }
 
@@ -2698,11 +2755,9 @@ async function handleApplyPlanAndSchedule(event) {
         comprovante_info: 'Gerado via atribuição/renovação de plano'
     };
 
-    const { data: createdPayment, error: errPay } = await supabaseClient
+    const { error: errPay } = await supabaseClient
         .from('payments')
-        .insert(paymentPayload)
-        .select('id')
-        .single();
+        .insert(paymentPayload);
 
     if (errPay) {
         console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
@@ -2751,6 +2806,62 @@ async function handleApplyPlanAndSchedule(event) {
     toggleUnifBatchFields();
     await loadFinanceiroData();
 }
+
+async function handleSavePayment(event) {
+    event.preventDefault();
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+
+    const clientId = document.getElementById('fin-client-id')?.value;
+    if (!clientId) {
+        showFinanceiroFeedback('Selecione um paciente da lista de busca antes de salvar.', true);
+        return;
+    }
+
+    const statusVal = document.getElementById('fin-status')?.value || 'pendente';
+    const dataPagInput = document.getElementById('fin-data-pagamento')?.value || null;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    const { error } = await supabaseClient.from('payments').insert({
+        clinica_id: currentUserProfile.clinica_id,
+        client_id: clientId,
+        plan_id: document.getElementById('fin-plan-id')?.value || null,
+        descricao: document.getElementById('fin-descricao')?.value.trim(),
+        valor: Number(document.getElementById('fin-valor')?.value || 0),
+        data_vencimento: document.getElementById('fin-data-vencimento')?.value,
+        data_pagamento: statusVal === 'pago' ? (dataPagInput || hojeIso) : dataPagInput,
+        forma_pagamento: document.getElementById('fin-forma-pagamento')?.value || null,
+        status: statusVal,
+        comprovante_info: document.getElementById('fin-comprovante-info')?.value.trim() || null
+    });
+
+    if (error) {
+        showFinanceiroFeedback('Erro ao salvar lançamento: ' + error.message, true);
+        return;
+    }
+
+    document.getElementById('form-cad-financeiro')?.reset();
+    document.getElementById('fin-client-id').value = '';
+    showFinanceiroFeedback('Lançamento financeiro salvo com sucesso!');
+    await loadFinanceiroData();
+}
+
+async function markPaymentAsPaid(paymentId) {
+    if (!supabaseClient || !paymentId) return;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    const { error } = await supabaseClient
+        .from('payments')
+        .update({ status: 'pago', data_pagamento: hojeIso })
+        .eq('id', paymentId);
+
+    if (error) {
+        alert('Erro ao atualizar pagamento: ' + error.message);
+        return;
+    }
+
+    await loadFinanceiroData();
+}
+
 async function deletePaymentItem(paymentId) {
     if (!supabaseClient || !paymentId) return;
     const { error } = await supabaseClient.from('payments').delete().eq('id', paymentId);
@@ -2773,6 +2884,11 @@ function resetSystemViewsState() {
 
     const cliSearch = document.getElementById('cli-search-input');
     if (cliSearch) cliSearch.value = '';
+    const cliSug = document.getElementById('cli-search-suggestions');
+    if (cliSug) {
+        cliSug.innerHTML = '';
+        cliSug.classList.add('hidden');
+    }
     const terSearch = document.getElementById('ter-search-input');
     if (terSearch) terSearch.value = '';
 
@@ -2823,6 +2939,11 @@ function resetSystemViewsState() {
     }
     const finListSearch = document.getElementById('fin-list-search');
     if (finListSearch) finListSearch.value = '';
+    const finListSug = document.getElementById('fin-list-suggestions');
+    if (finListSug) {
+        finListSug.innerHTML = '';
+        finListSug.classList.add('hidden');
+    }
     const finFilterStatus = document.getElementById('fin-filter-status');
     if (finFilterStatus) finFilterStatus.value = 'all';
 
