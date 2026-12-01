@@ -577,6 +577,20 @@
                                 </div>
                             </div>
                             <div id="cli-feedback" class="hidden"></div>
+                            <!-- Resumo de saldos e botão de emergência exibidos apenas durante a edição -->
+<div id="cli-edit-balances-box" class="hidden p-4 rounded-2xl bg-paper/90 border border-borderWarm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs font-bold uppercase tracking-wide text-oliveDark">Saldos Atuais do Cliente (por modalidade)</p>
+        <button
+            type="button"
+            id="cli-zero-balances-btn"
+            onclick="zeroClientBalancesInForm()"
+            class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/90 hover:bg-petal text-oliveDark border border-petal text-xs font-bold transition">
+            <i class="fa-solid fa-rotate-left mr-1"></i> Zerar Saldos e Desvincular Plano
+        </button>
+    </div>
+    <div id="cli-edit-balances-summary" class="text-xs text-inkMain"></div>
+</div>
                             <button type="submit" id="cli-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                                 <i class="fa-solid fa-plus mr-1"></i> Salvar Cliente
                             </button>
