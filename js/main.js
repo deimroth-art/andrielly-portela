@@ -1930,22 +1930,21 @@ async function handleSaveAppointment(event) {
 
     const feedback = document.getElementById('ag-feedback');
     const inicioRaw = document.getElementById('ag-inicio').value;
+    if (!inicioRaw) return;
+
     const inicioIso = new Date(inicioRaw).toISOString();
     const clientId = document.getElementById('ag-cliente-id').value;
     const modalidade = normalizeModality(document.getElementById('ag-modalidade').value);
     const rawStatus = document.getElementById('ag-status').value;
     const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
 
-if (status === 'agendado') {
-        const vagasDisponiveis = await getClientSchedulableCapacity(clientId, modalidade);
-        if (vagasDisponiveis <= 0) {
-            if (feedback) {
-                feedback.textContent = `Bloqueado: não há saldo livre para agendar em ${getModalityLabel(modalidade)} (verifique se as sessões disponíveis já estão todas alocadas em horários agendados).`;
-                feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
-                feedback.classList.remove('hidden');
-            }
-            return;
+    if (!clientId) {
+        if (feedback) {
+            feedback.textContent = 'Selecione um cliente/paciente antes de agendar.';
+            feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+            feedback.classList.remove('hidden');
         }
+        return;
     }
 
     const { error } = await supabaseClient.from('appointments').insert({
@@ -1960,6 +1959,7 @@ if (status === 'agendado') {
     });
 
     if (error) {
+        console.error('Erro ao salvar agendamento:', error);
         if (feedback) {
             feedback.textContent = 'Erro ao agendar: ' + error.message;
             feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
@@ -2801,7 +2801,7 @@ async function handleApplyPlanAndSchedule(event) {
             const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
             const dataInicio = document.getElementById('unif-data-inicio')?.value;
             const hora = document.getElementById('unif-hora')?.value;
-            const maxCapacidade = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
+            const maxCapacity = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
             const diasSelecionados = Array.from(document.querySelectorAll('input[name="unif-dias"]:checked'))
                 .map((el) => Number(el.value));
 
