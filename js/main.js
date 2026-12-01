@@ -2680,131 +2680,137 @@ function buildRecurringSlots(startDateStr, timeStr, weekdays, maxOccurrences, ma
 
 async function handleApplyPlanAndSchedule(event) {
     event.preventDefault();
-    if (!supabaseClient || !currentUserProfile?.clinica_id) {
-        showUnifFeedback('Sessão ou clínica não identificada. Faça login novamente.', true);
-        return;
-    }
 
-    if (!isAdminOrMaster()) {
-        showUnifFeedback('Apenas usuários ADM ou Master podem atribuir ou renovar planos.', true);
-        return;
-    }
-
-    const cid = currentUserProfile.clinica_id;
-    const clientId = document.getElementById('unif-client-id')?.value;
-    const planId = document.getElementById('unif-plan-id')?.value;
-    const qtdAdicionar = Number(document.getElementById('unif-qtd-sessoes')?.value || 0);
-    const valorRaw = document.getElementById('unif-valor')?.value;
-    const valor = Number(valorRaw);
-    const vencimento = document.getElementById('unif-vencimento')?.value || null;
-    const formaPag = document.getElementById('unif-forma-pagamento')?.value || null;
-    const statusPag = document.getElementById('unif-status-pagamento')?.value || 'pendente';
-
-    if (!clientId) {
-        showUnifFeedback('Selecione um paciente ativo na busca antes de aplicar o plano.', true);
-        return;
-    }
-    if (!planId || qtdAdicionar <= 0) {
-        showUnifFeedback('Selecione um plano e informe uma quantidade de sessões válida.', true);
-        return;
-    }
-    if (valorRaw === '' || Number.isNaN(valor) || valor < 0) {
-        showUnifFeedback('Informe um valor de cobrança válido.', true);
-        return;
-    }
-    if (!vencimento) {
-        showUnifFeedback('Informe a data de vencimento da cobrança.', true);
-        return;
-    }
-
-    const patient = financeiroPatientsCache.find((c) => c.id === clientId);
-    const plan = financeiroPlansCache.find((p) => p.id === planId);
-    const targetMod = normalizeModality(document.getElementById('unif-modalidade')?.value || plan?.modalidade || 'pilates');
-
-    const currentModBal = getClientModalityBalance(patient, targetMod);
-    const novoSaldoModSessoes = currentModBal.sessoes + qtdAdicionar;
-    const hojeIso = new Date().toISOString().slice(0, 10);
-
-    // 1. Atualiza plano e saldo de sessões da modalidade
-    const { error: errClient } = await supabaseClient
-        .from('clients')
-        .update({
-            plano_id: planId,
-            [`sessoes_${targetMod}`]: novoSaldoModSessoes
-        })
-        .eq('id', clientId)
-        .eq('clinica_id', cid);
-
-    if (errClient) {
-        console.error('Erro ao atualizar saldo do cliente:', errClient);
-        showUnifFeedback('Erro ao atualizar saldo de sessões do paciente: ' + errClient.message, true);
-        return;
-    }
-
-    // 2. Gera o lançamento financeiro em `payments`
-    const paymentPayload = {
-        clinica_id: cid,
-        client_id: clientId,
-        plan_id: planId,
-        descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões - ${getModalityLabel(targetMod)})`,
-        valor,
-        data_vencimento: vencimento,
-        data_pagamento: statusPag === 'pago' ? hojeIso : null,
-        forma_pagamento: formaPag,
-        status: statusPag,
-        comprovante_info: 'Gerado via atribuição/renovação de plano'
-    };
-
-    const { error: errPay } = await supabaseClient
-        .from('payments')
-        .insert(paymentPayload);
-
-    if (errPay) {
-        console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
-        await loadFinanceiroData();
-        showUnifFeedback(`Sessões somadas (${novoSaldoModSessoes} em ${getModalityLabel(targetMod)}), mas falhou ao criar cobrança: ${errPay.message}`, true);
-        return;
-    }
-
-    // 3. Opcionalmente agenda sessões recorrentes em lote
-    let resumoLote = '\nCobrança registrada com sucesso.';
-    const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
-
-    if (agendarLote) {
-        const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
-        const dataInicio = document.getElementById('unif-data-inicio')?.value;
-        const hora = document.getElementById('unif-hora')?.value;
-        const maxCapacidade = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
-        const diasSelecionados = Array.from(document.querySelectorAll('input[name="unif-dias"]:checked'))
-            .map((el) => Number(el.value));
-
-        if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
-            resumoLote += '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
-        } else {
-            const batchResult = await scheduleBatchForClient({
-                clientId,
-                therapistId,
-                modalidade: targetMod,
-                startDateStr: dataInicio,
-                timeStr: hora,
-                weekdays: diasSelecionados,
-                maxSessions: qtdAdicionar,
-                maxCapacity,
-                observacoes: `Pacote plano ${plan?.nome || ''}`
-            });
-            if (!batchResult.ok) {
-                console.error('Falha no agendamento em lote:', batchResult);
-            }
-            resumoLote += `\n${batchResult.message}`;
+    try {
+        if (!supabaseClient || !currentUserProfile?.clinica_id) {
+            showUnifFeedback('Sessão ou clínica não identificada. Faça login novamente.', true);
+            return;
         }
-    }
 
-    showUnifFeedback(`Plano aplicado! Novo saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
-    document.getElementById('form-plano-unificado')?.reset();
-    document.getElementById('unif-client-id').value = '';
-    document.getElementById('unif-saldo-atual-info').textContent = '';
-    toggleUnifBatchFields();
-    await loadFinanceiroData();
+        if (!isAdminOrMaster()) {
+            showUnifFeedback('Apenas usuários ADM ou Master podem atribuir ou renovar planos.', true);
+            return;
+        }
+
+        const cid = currentUserProfile.clinica_id;
+        const clientId = document.getElementById('unif-client-id')?.value;
+        const planId = document.getElementById('unif-plan-id')?.value;
+        const qtdAdicionar = Number(document.getElementById('unif-qtd-sessoes')?.value || 0);
+        const valorRaw = (document.getElementById('unif-valor')?.value || '').replace(',', '.');
+        const valor = Number(valorRaw);
+        const vencimento = document.getElementById('unif-vencimento')?.value || null;
+        const formaPag = document.getElementById('unif-forma-pagamento')?.value || null;
+        const statusPag = document.getElementById('unif-status-pagamento')?.value || 'pendente';
+
+        if (!clientId) {
+            showUnifFeedback('Selecione um paciente ativo na lista de sugestões antes de aplicar o plano.', true);
+            return;
+        }
+        if (!planId || qtdAdicionar <= 0) {
+            showUnifFeedback('Selecione um plano e informe uma quantidade de sessões válida.', true);
+            return;
+        }
+        if (valorRaw === '' || Number.isNaN(valor) || valor < 0) {
+            showUnifFeedback('Informe um valor de cobrança válido.', true);
+            return;
+        }
+        if (!vencimento) {
+            showUnifFeedback('Informe a data de vencimento da cobrança.', true);
+            return;
+        }
+
+        const patient = financeiroPatientsCache.find((c) => c.id === clientId);
+        const plan = financeiroPlansCache.find((p) => p.id === planId);
+        const targetMod = normalizeModality(document.getElementById('unif-modalidade')?.value || plan?.modalidade || 'pilates');
+
+        const currentModBal = getClientModalityBalance(patient, targetMod);
+        const novoSaldoModSessoes = currentModBal.sessoes + qtdAdicionar;
+        const hojeIso = new Date().toISOString().slice(0, 10);
+
+        // 1. Atualiza plano e saldo de sessões da modalidade
+        const { error: errClient } = await supabaseClient
+            .from('clients')
+            .update({
+                plano_id: planId,
+                [`sessoes_${targetMod}`]: novoSaldoModSessoes
+            })
+            .eq('id', clientId)
+            .eq('clinica_id', cid);
+
+        if (errClient) {
+            console.error('Erro ao atualizar saldo do cliente:', errClient);
+            showUnifFeedback('Erro ao atualizar saldo de sessões do paciente: ' + errClient.message, true);
+            return;
+        }
+
+        // 2. Gera o lançamento financeiro em `payments`
+        const paymentPayload = {
+            clinica_id: cid,
+            client_id: clientId,
+            plan_id: planId,
+            descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões - ${getModalityLabel(targetMod)})`,
+            valor,
+            data_vencimento: vencimento,
+            data_pagamento: statusPag === 'pago' ? hojeIso : null,
+            forma_pagamento: formaPag,
+            status: statusPag,
+            comprovante_info: 'Gerado via atribuição/renovação de plano'
+        };
+
+        const { error: errPay } = await supabaseClient
+            .from('payments')
+            .insert(paymentPayload);
+
+        if (errPay) {
+            console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
+            await loadFinanceiroData();
+            showUnifFeedback(`Sessões somadas (${novoSaldoModSessoes} em ${getModalityLabel(targetMod)}), mas falhou ao criar cobrança: ${errPay.message}`, true);
+            return;
+        }
+
+        // 3. Opcionalmente agenda sessões recorrentes em lote
+        let resumoLote = '\nCobrança registrada com sucesso.';
+        const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
+
+        if (agendarLote) {
+            const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
+            const dataInicio = document.getElementById('unif-data-inicio')?.value;
+            const hora = document.getElementById('unif-hora')?.value;
+            const maxCapacidade = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
+            const diasSelecionados = Array.from(document.querySelectorAll('input[name="unif-dias"]:checked'))
+                .map((el) => Number(el.value));
+
+            if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
+                resumoLote += '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
+            } else {
+                const batchResult = await scheduleBatchForClient({
+                    clientId,
+                    therapistId,
+                    modalidade: targetMod,
+                    startDateStr: dataInicio,
+                    timeStr: hora,
+                    weekdays: diasSelecionados,
+                    maxSessions: qtdAdicionar,
+                    maxCapacity,
+                    observacoes: `Pacote plano ${plan?.nome || ''}`
+                });
+                if (!batchResult.ok) {
+                    console.error('Falha no agendamento em lote:', batchResult);
+                }
+                resumoLote += `\n${batchResult.message}`;
+            }
+        }
+
+        showUnifFeedback(`Plano aplicado! Novo saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
+        document.getElementById('form-plano-unificado')?.reset();
+        document.getElementById('unif-client-id').value = '';
+        document.getElementById('unif-saldo-atual-info').textContent = '';
+        toggleUnifBatchFields();
+        await loadFinanceiroData();
+    } catch (err) {
+        console.error('Erro inesperado em handleApplyPlanAndSchedule:', err);
+        showUnifFeedback('Erro inesperado ao processar: ' + (err?.message || String(err)), true);
+    }
 }
 
 async function handleSavePayment(event) {
