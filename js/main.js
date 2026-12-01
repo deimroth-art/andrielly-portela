@@ -1730,14 +1730,15 @@ async function getClientSchedulableCapacity(clientId, modalidade = null) {
             .select('id, status, modalidade')
             .eq('client_id', clientId)
             .eq('status', 'agendado')
-            .eq('modalidade', mod)
     ]);
 
     const bal = getClientModalityBalance(client, mod);
     const saldoTotal = bal.sessoes + bal.reposicoes;
-    const jaAgendados = (activeApps || []).length;
+    const jaAgendadosMod = (activeApps || []).filter(
+        (ap) => normalizeModality(ap.modalidade) === mod
+    ).length;
 
-    return Math.max(0, saldoTotal - jaAgendados);
+    return Math.max(0, saldoTotal - jaAgendadosMod);
 }
 
 async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pilates') {
@@ -1770,7 +1771,6 @@ async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pil
         })
         .eq('id', clientId);
 }
-
 async function scheduleBatchForClient({
     clientId,
     therapistId,
@@ -1782,6 +1782,8 @@ async function scheduleBatchForClient({
     maxCapacity = 3,
     observacoes = 'Agendamento em bloco'
 }) {
+    const capacidadeMaxima = Math.max(1, Number(maxCapacity || 3));
+
     if (!supabaseClient || !currentUserProfile?.clinica_id) {
         return { ok: false, message: 'Sessão ou clínica não identificada.' };
     }
@@ -1812,6 +1814,7 @@ async function scheduleBatchForClient({
         .neq('status', 'cancelado');
 
     if (errExisting) {
+        console.error('Erro ao buscar agendamentos existentes:', errExisting);
         return { ok: false, message: 'Erro ao consultar horários existentes: ' + errExisting.message };
     }
 
@@ -1833,7 +1836,7 @@ async function scheduleBatchForClient({
             continue;
         }
 
-        if (sameSlotApps.length >= maxCapacity) {
+        if (sameSlotApps.length >= capacidadeMaxima) {
             skippedFull.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
             continue;
         }
@@ -1857,28 +1860,32 @@ async function scheduleBatchForClient({
         };
     }
 
-    const { error: errInsert } = await supabaseClient.from('appointments').insert(toInsert);
+    const { data: insertedApps, error: errInsert } = await supabaseClient
+        .from('appointments')
+        .insert(toInsert)
+        .select('id');
+
     if (errInsert) {
         console.error('Erro ao inserir agendamentos em lote:', errInsert, toInsert);
         return { ok: false, message: 'Erro ao salvar sessões em bloco: ' + errInsert.message };
     }
 
-    for (let i = 0; i < toInsert.length; i++) {
+    const qtdInserida = (insertedApps && insertedApps.length) || toInsert.length;
+    for (let i = 0; i < qtdInserida; i++) {
         await consumeSessionOrReplacementOnSchedule(clientId, mod);
     }
 
-    let msg = `${toInsert.length} sessão(ões) de ${getModalityLabel(mod)} agendada(s) em bloco com sucesso.`;
+    let msg = `${qtdInserida} sessão(ões) de ${getModalityLabel(mod)} agendada(s) em bloco com sucesso.`;
     if (blockedModality.length > 0) {
         msg += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
     }
     if (skippedFull.length > 0) {
-        msg += `\nHorário lotado (limite ${maxCapacity}/horário): ${skippedFull.join(', ')}.`;
+        msg += `\nHorário lotado (limite ${capacidadeMaxima}/horário): ${skippedFull.join(', ')}.`;
     }
 
     await loadAgendaData();
     return { ok: true, message: msg };
 }
-
 async function handleAgendaBatchSchedule(event) {
     if (event) event.preventDefault();
     const feedback = document.getElementById('ag-lote-feedback') || document.getElementById('ag-feedback');
@@ -1929,11 +1936,11 @@ async function handleSaveAppointment(event) {
     const rawStatus = document.getElementById('ag-status').value;
     const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
 
-    if (status === 'agendado') {
+if (status === 'agendado') {
         const vagasDisponiveis = await getClientSchedulableCapacity(clientId, modalidade);
         if (vagasDisponiveis <= 0) {
             if (feedback) {
-                feedback.textContent = `Bloqueado: este paciente não possui sessões disponíveis para ${getModalityLabel(modalidade)}.`;
+                feedback.textContent = `Bloqueado: não há saldo livre para agendar em ${getModalityLabel(modalidade)} (verifique se as sessões disponíveis já estão todas alocadas em horários agendados).`;
                 feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
                 feedback.classList.remove('hidden');
             }
@@ -2743,6 +2750,11 @@ async function handleApplyPlanAndSchedule(event) {
             return;
         }
 
+        if (patient) {
+            patient.plano_id = planId;
+            patient[`sessoes_${targetMod}`] = novoSaldoModSessoes;
+        }
+
         // 2. Gera o lançamento financeiro em `payments`
         const paymentPayload = {
             clinica_id: cid,
@@ -2757,9 +2769,11 @@ async function handleApplyPlanAndSchedule(event) {
             comprovante_info: 'Gerado via atribuição/renovação de plano'
         };
 
-        const { error: errPay } = await supabaseClient
+        const { data: insertedPay, error: errPay } = await supabaseClient
             .from('payments')
-            .insert(paymentPayload);
+            .insert(paymentPayload)
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at')
+            .single();
 
         if (errPay) {
             console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
@@ -2767,6 +2781,17 @@ async function handleApplyPlanAndSchedule(event) {
             showUnifFeedback(`Sessões somadas (${novoSaldoModSessoes} em ${getModalityLabel(targetMod)}), mas falhou ao criar cobrança: ${errPay.message}`, true);
             return;
         }
+
+        // Atualiza imediatamente cards e lista na tela
+        const novoItemTela = {
+            ...(insertedPay || paymentPayload),
+            id: insertedPay?.id || `temp-${Date.now()}`,
+            clients: { nome: patient?.nome || 'Paciente', cpf: patient?.cpf || '' },
+            plans: { nome: plan?.nome || '' }
+        };
+        financeiroPaymentsCache = [novoItemTela, ...(financeiroPaymentsCache || [])];
+        updateFinanceiroSummary(financeiroPaymentsCache);
+        renderFinanceiroList();
 
         // 3. Opcionalmente agenda sessões recorrentes em lote
         let resumoLote = '\nCobrança registrada com sucesso.';
