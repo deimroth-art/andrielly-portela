@@ -2623,7 +2623,10 @@ function buildRecurringSlots(startDateStr, timeStr, weekdays, maxOccurrences, ma
 
 async function handleApplyPlanAndSchedule(event) {
     event.preventDefault();
-    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+    if (!supabaseClient || !currentUserProfile?.clinica_id) {
+        showUnifFeedback('Sessão ou clínica não identificada. Faça login novamente.', true);
+        return;
+    }
 
     if (!isAdminOrMaster()) {
         showUnifFeedback('Apenas usuários ADM ou Master podem atribuir ou renovar planos.', true);
@@ -2634,8 +2637,9 @@ async function handleApplyPlanAndSchedule(event) {
     const clientId = document.getElementById('unif-client-id')?.value;
     const planId = document.getElementById('unif-plan-id')?.value;
     const qtdAdicionar = Number(document.getElementById('unif-qtd-sessoes')?.value || 0);
-    const valor = Number(document.getElementById('unif-valor')?.value || 0);
-    const vencimento = document.getElementById('unif-vencimento')?.value;
+    const valorRaw = document.getElementById('unif-valor')?.value;
+    const valor = Number(valorRaw);
+    const vencimento = document.getElementById('unif-vencimento')?.value || null;
     const formaPag = document.getElementById('unif-forma-pagamento')?.value || null;
     const statusPag = document.getElementById('unif-status-pagamento')?.value || 'pendente';
 
@@ -2647,6 +2651,14 @@ async function handleApplyPlanAndSchedule(event) {
         showUnifFeedback('Selecione um plano e informe uma quantidade de sessões válida.', true);
         return;
     }
+    if (valorRaw === '' || Number.isNaN(valor) || valor < 0) {
+        showUnifFeedback('Informe um valor de cobrança válido.', true);
+        return;
+    }
+    if (!vencimento) {
+        showUnifFeedback('Informe a data de vencimento da cobrança.', true);
+        return;
+    }
 
     const patient = financeiroPatientsCache.find((c) => c.id === clientId);
     const plan = financeiroPlansCache.find((p) => p.id === planId);
@@ -2656,6 +2668,7 @@ async function handleApplyPlanAndSchedule(event) {
     const novoSaldoModSessoes = currentModBal.sessoes + qtdAdicionar;
     const hojeIso = new Date().toISOString().slice(0, 10);
 
+    // 1. Atualiza plano e saldo de sessões da modalidade
     const { error: errClient } = await supabaseClient
         .from('clients')
         .update({
@@ -2666,31 +2679,40 @@ async function handleApplyPlanAndSchedule(event) {
         .eq('clinica_id', cid);
 
     if (errClient) {
+        console.error('Erro ao atualizar saldo do cliente:', errClient);
         showUnifFeedback('Erro ao atualizar saldo de sessões do paciente: ' + errClient.message, true);
         return;
     }
 
-    const { error: errPay } = await supabaseClient
+    // 2. Gera o lançamento financeiro em `payments`
+    const paymentPayload = {
+        clinica_id: cid,
+        client_id: clientId,
+        plan_id: planId,
+        descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões - ${getModalityLabel(targetMod)})`,
+        valor,
+        data_vencimento: vencimento,
+        data_pagamento: statusPag === 'pago' ? hojeIso : null,
+        forma_pagamento: formaPag,
+        status: statusPag,
+        comprovante_info: 'Gerado via atribuição/renovação de plano'
+    };
+
+    const { data: createdPayment, error: errPay } = await supabaseClient
         .from('payments')
-        .insert({
-            clinica_id: cid,
-            client_id: clientId,
-            plan_id: planId,
-            descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões - ${getModalityLabel(targetMod)})`,
-            valor,
-            data_vencimento: vencimento,
-            data_pagamento: statusPag === 'pago' ? hojeIso : null,
-            forma_pagamento: formaPag,
-            status: statusPag,
-            comprovante_info: 'Gerado via atribuição/renovação de plano'
-        });
+        .insert(paymentPayload)
+        .select('id')
+        .single();
 
     if (errPay) {
-        showUnifFeedback('Sessões somadas, mas houve erro ao criar cobrança: ' + errPay.message, true);
+        console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
+        await loadFinanceiroData();
+        showUnifFeedback(`Sessões somadas (${novoSaldoModSessoes} em ${getModalityLabel(targetMod)}), mas falhou ao criar cobrança: ${errPay.message}`, true);
         return;
     }
 
-    let resumoLote = '';
+    // 3. Opcionalmente agenda sessões recorrentes em lote
+    let resumoLote = '\nCobrança registrada com sucesso.';
     const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
 
     if (agendarLote) {
@@ -2702,7 +2724,7 @@ async function handleApplyPlanAndSchedule(event) {
             .map((el) => Number(el.value));
 
         if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
-            resumoLote = '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
+            resumoLote += '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
         } else {
             const batchResult = await scheduleBatchForClient({
                 clientId,
@@ -2715,7 +2737,10 @@ async function handleApplyPlanAndSchedule(event) {
                 maxCapacity,
                 observacoes: `Pacote plano ${plan?.nome || ''}`
             });
-            resumoLote = `\n${batchResult.message}`;
+            if (!batchResult.ok) {
+                console.error('Falha no agendamento em lote:', batchResult);
+            }
+            resumoLote += `\n${batchResult.message}`;
         }
     }
 
@@ -2726,62 +2751,6 @@ async function handleApplyPlanAndSchedule(event) {
     toggleUnifBatchFields();
     await loadFinanceiroData();
 }
-
-async function handleSavePayment(event) {
-    event.preventDefault();
-    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
-
-    const clientId = document.getElementById('fin-client-id')?.value;
-    if (!clientId) {
-        showFinanceiroFeedback('Selecione um paciente da lista de busca antes de salvar.', true);
-        return;
-    }
-
-    const statusVal = document.getElementById('fin-status')?.value || 'pendente';
-    const dataPagInput = document.getElementById('fin-data-pagamento')?.value || null;
-    const hojeIso = new Date().toISOString().slice(0, 10);
-
-    const { error } = await supabaseClient.from('payments').insert({
-        clinica_id: currentUserProfile.clinica_id,
-        client_id: clientId,
-        plan_id: document.getElementById('fin-plan-id')?.value || null,
-        descricao: document.getElementById('fin-descricao')?.value.trim(),
-        valor: Number(document.getElementById('fin-valor')?.value || 0),
-        data_vencimento: document.getElementById('fin-data-vencimento')?.value,
-        data_pagamento: statusVal === 'pago' ? (dataPagInput || hojeIso) : dataPagInput,
-        forma_pagamento: document.getElementById('fin-forma-pagamento')?.value || null,
-        status: statusVal,
-        comprovante_info: document.getElementById('fin-comprovante-info')?.value.trim() || null
-    });
-
-    if (error) {
-        showFinanceiroFeedback('Erro ao salvar lançamento: ' + error.message, true);
-        return;
-    }
-
-    document.getElementById('form-cad-financeiro')?.reset();
-    document.getElementById('fin-client-id').value = '';
-    showFinanceiroFeedback('Lançamento financeiro salvo com sucesso!');
-    await loadFinanceiroData();
-}
-
-async function markPaymentAsPaid(paymentId) {
-    if (!supabaseClient || !paymentId) return;
-    const hojeIso = new Date().toISOString().slice(0, 10);
-
-    const { error } = await supabaseClient
-        .from('payments')
-        .update({ status: 'pago', data_pagamento: hojeIso })
-        .eq('id', paymentId);
-
-    if (error) {
-        alert('Erro ao atualizar pagamento: ' + error.message);
-        return;
-    }
-
-    await loadFinanceiroData();
-}
-
 async function deletePaymentItem(paymentId) {
     if (!supabaseClient || !paymentId) return;
     const { error } = await supabaseClient.from('payments').delete().eq('id', paymentId);
