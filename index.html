@@ -603,6 +603,7 @@
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Resumo &amp; Consulta de Clientes</h4>
                                 <input type="search" id="cli-search-input" oninput="filterClientesList()" placeholder="Buscar por nome, e-mail ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+                                <div id="cli-search-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
                             </div>
 
                             <div id="cli-summary-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -761,14 +762,14 @@
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-                            <div class="space-y-1.5">
-                                <label class="block text-xs font-semibold text-oliveDark">Cliente / Paciente *</label>
-                                <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" placeholder="Digite nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                                <div id="ag-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-40 overflow-y-auto text-xs"></div>
-                                <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                                    <option value="">Carregando clientes...</option>
-                                </select>
-                            </div>
+                            <div class="space-y-2">
+    <label class="block text-xs font-semibold text-oliveDark">Cliente / Paciente *</label>
+    <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+    <div id="ag-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+    <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+        <option value="">Carregando clientes...</option>
+    </select>
+</div>
 
                             <div class="space-y-4">
                                 <div>
@@ -1028,12 +1029,13 @@
 
                         <form id="form-plano-unificado" onsubmit="handleApplyPlanAndSchedule(event)" class="space-y-4">
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 relative">
-                                <div>
-                                    <label class="block text-xs font-semibold text-oliveDark mb-1">Paciente Ativo (Nome ou CPF) *</label>
-                                    <input type="search" id="unif-cliente-search" oninput="filterUnifPatients()" autocomplete="off" placeholder="Buscar por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                                    <input type="hidden" id="unif-client-id">
-                                    <div id="unif-cliente-suggestions" class="hidden absolute z-20 left-0 right-0 mt-1 rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs shadow-sm"></div>
-                                </div>
+
+                                <div class="space-y-1.5">
+    <label class="block text-xs font-semibold text-oliveDark">Paciente Ativo (Nome ou CPF) *</label>
+    <input type="search" id="unif-cliente-search" oninput="filterUnifPatients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+    <input type="hidden" id="unif-client-id">
+    <div id="unif-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+</div>
 
                                 <div>
                                     <label class="block text-xs font-semibold text-oliveDark mb-1">Plano *</label>
@@ -1166,6 +1168,8 @@
                                     <option value="pago">Pagos</option>
                                 </select>
                                 <input type="search" id="fin-list-search" oninput="renderFinanceiroList()" placeholder="Filtrar por paciente ou CPF..." class="w-full sm:w-60 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs focus:outline-none focus:border-olive">
+                            <div id="fin-list-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs">
+                            </div>
                             </div>
                         </div>
 
