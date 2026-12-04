@@ -536,10 +536,11 @@ async function loadClientSummary() {
 
 
 /* ==========================================================================
-   6. MOTOR DE MODALIDADES E SALDOS (ÚNICO SALDO DISPONÍVEL POR MODALIDADE)
+   6. MOTOR DE MODALIDADES, SALDOS E HISTÓRICO EM PRONTUÁRIO
    ========================================================================== */
 
 const MODALITIES = ['pilates', 'homecare', 'clinica'];
+const HOMECARE_BUFFER_MS = 30 * 60 * 1000; // 30 minutos antes e 30 minutos depois
 
 function normalizeModality(mod) {
     const m = String(mod || '').trim().toLowerCase();
@@ -562,7 +563,6 @@ function getModalityLabel(mod) {
     return 'Pilates';
 }
 
-// Saldo único disponível por modalidade (inclui sessões contratadas e remarcações aprovadas sem duplicar)
 function getClientModalityBalance(client, mod) {
     const m = normalizeModality(mod);
     if (!client) return 0;
@@ -582,7 +582,100 @@ function getClientTotalSessions(client) {
     return b.pilates + b.homecare + b.clinica;
 }
 
-// Card padrão unificado do paciente para Agenda, Prontuário e Financeiro
+function isPastDateTime(dateObj) {
+    if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return false;
+    return dateObj.getTime() < Date.now();
+}
+
+function hasHomecareBufferConflict(existingApps, therapistId, targetMod, candidateDate) {
+    if (!therapistId || normalizeModality(targetMod) !== 'homecare') return null;
+    const targetMs = candidateDate.getTime();
+
+    for (const ap of (existingApps || [])) {
+        if (!ap || ap.status === 'cancelado' || ap.status === 'remarcado') continue;
+        if (ap.therapist_id !== therapistId) continue;
+
+        const existingMs = new Date(ap.data_hora).getTime();
+        if (Number.isNaN(existingMs)) continue;
+
+        if (Math.abs(existingMs - targetMs) <= HOMECARE_BUFFER_MS) {
+            return new Date(existingMs);
+        }
+    }
+    return null;
+}
+
+async function recordNoShowInEvolution({ clientId, therapistId = null, appointmentId = null, dataHoraIso = null, modalidade = 'pilates' }) {
+    if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
+    const cid = currentUserProfile.clinica_id;
+    const dt = dataHoraIso ? new Date(dataHoraIso) : new Date();
+    const dtLabel = Number.isNaN(dt.getTime())
+        ? new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+        : dt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+    const marker = `[FALTA SEM AVISO • ${dtLabel}]`;
+    const descricao = `${marker} Paciente faltou sem aviso prévio no horário de ${dtLabel} (${getModalityLabel(modalidade)}). Sessão descontada do saldo.`;
+
+    const { data: existing } = await supabaseClient
+        .from('evolutions')
+        .select('id, descricao_clinica')
+        .eq('clinica_id', cid)
+        .eq('client_id', clientId)
+        .order('created_at', { ascending: false })
+        .limit(15);
+
+    const alreadyRecorded = (existing || []).some((ev) =>
+        String(ev.descricao_clinica || '').includes(marker) ||
+        (appointmentId && ev.appointment_id === appointmentId && String(ev.descricao_clinica || '').includes('FALTA SEM AVISO'))
+    );
+
+    if (alreadyRecorded) return;
+
+    const { error } = await supabaseClient.from('evolutions').insert({
+        clinica_id: cid,
+        client_id: clientId,
+        therapist_id: therapistId || null,
+        appointment_id: appointmentId || null,
+        tipo_registro: 'evolucao',
+        descricao_clinica: descricao,
+        orientacoes_cliente: null
+    });
+
+    if (error) {
+        console.error('Erro ao registrar falta sem aviso no prontuário:', error);
+    }
+}
+
+async function recordPlanContractInEvolution({ clientId, planName, qtdSessoes, modalidade, vencimentoStr }) {
+    if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
+    const cid = currentUserProfile.clinica_id;
+    const validadeFormatada = vencimentoStr
+        ? new Date(vencimentoStr + 'T00:00:00').toLocaleDateString('pt-BR')
+        : new Date().toLocaleDateString('pt-BR');
+
+    const descricao = [
+        `[PLANO APLICADO / INÍCIO DE VALIDADE: ${validadeFormatada}]`,
+        `Plano: ${planName || 'Plano selecionado'}`,
+        `Modalidade: ${getModalityLabel(modalidade)}`,
+        `Sessões adicionadas: ${qtdSessoes}`,
+        `Início de validade (vencimento): ${validadeFormatada}`
+    ].join(' • ');
+
+    const { error } = await supabaseClient.from('evolutions').insert({
+        clinica_id: cid,
+        client_id: clientId,
+        therapist_id: null,
+        appointment_id: null,
+        tipo_registro: 'avaliacao_inicial',
+        descricao_clinica: descricao,
+        orientacoes_cliente: null
+    });
+
+    if (error) {
+        console.error('Erro ao registrar contratação de plano no prontuário:', error);
+    }
+}
+
 function renderStandardPatientSummaryCard(containerId, client, options = {}) {
     const el = document.getElementById(containerId);
     if (!el) return;
@@ -1703,6 +1796,8 @@ async function loadAgendaData() {
         agendaStatusCache[item.id] = {
             status: item.status,
             clientId: item.client_id,
+            therapistId: item.therapist_id,
+            dataHora: item.data_hora,
             modalidade: normalizeModality(item.modalidade)
         };
     });
@@ -1715,12 +1810,18 @@ async function loadAgendaData() {
         const mod = normalizeModality(item.modalidade);
         const saldoDisp = getClientModalityBalance(item.clients, mod);
         const agendadosMod = agendadosPorClienteMod[`${item.client_id}::${mod}`] || 0;
+        const homecareWindowBadge = mod === 'homecare'
+            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blush/80 text-oliveDark">Janela ±30 min bloqueada</span>'
+            : '';
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
                 <div>
-                    <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
-                    <p class="font-bold text-oliveDark">${dt} — ${item.clients?.nome || 'Cliente'}</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
+                        ${homecareWindowBadge}
+                    </div>
+                    <p class="font-bold text-oliveDark mt-0.5">${dt} — ${item.clients?.nome || 'Cliente'}</p>
                     <p class="text-xs text-inkMuted">
                         Terapeuta: ${item.therapists?.nome || 'A definir'} • ${getModalityLabel(mod)} saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
                         ${item.observacoes ? ' • ' + item.observacoes : ''}
@@ -1738,10 +1839,6 @@ async function loadAgendaData() {
     }).join('');
 }
 
-// Regra limpa de saldo por modalidade (sem duplicar créditos):
-// - Agendar ou criar em bloco consome 1 sessão do saldo disponível da modalidade.
-// - "remarcado" devolve 1 sessão ao saldo disponível para o paciente remarcar depois (e some da lista de 'agendado').
-// - "falta_sem_aviso" não devolve sessão (se era 'remarcado' antes, remove o crédito devolvido).
 async function adjustClientSessionBalance(clientId, oldStatus, newStatus, modalidade = 'pilates') {
     if (!clientId || oldStatus === newStatus) return;
     const mod = normalizeModality(modalidade);
@@ -1833,6 +1930,16 @@ async function scheduleBatchForClient({
         return { ok: false, message: 'Preencha paciente, terapeuta, data inicial, horário e ao menos um dia da semana.' };
     }
 
+    const [y, m, d] = startDateStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const firstSlotDate = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0);
+    if (isPastDateTime(firstSlotDate)) {
+        return {
+            ok: false,
+            message: 'Data ou horário anterior ao momento atual. Selecione uma data/hora a partir de agora.'
+        };
+    }
+
     const cid = currentUserProfile.clinica_id;
     const mod = normalizeModality(modalidade);
     const vagasDisponiveis = await getClientSchedulableCapacity(clientId, mod);
@@ -1861,11 +1968,13 @@ async function scheduleBatchForClient({
     }
 
     const activeApps = existingApps || [];
-    const candidateSlots = buildRecurringSlots(startDateStr, timeStr, weekdays, limiteSessoes);
+    const candidateSlots = buildRecurringSlots(startDateStr, timeStr, weekdays, limiteSessoes)
+        .filter((dt) => !isPastDateTime(dt));
 
     const toInsert = [];
     const skippedFull = [];
     const blockedModality = [];
+    const blockedHomecareWindow = [];
 
     for (const slotDate of candidateSlots) {
         if (toInsert.length >= limiteSessoes) break;
@@ -1876,6 +1985,14 @@ async function scheduleBatchForClient({
         if (sameSlotApps.some((a) => isIncompatibleModality(a.modalidade, mod))) {
             blockedModality.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
             continue;
+        }
+
+        if (mod === 'homecare') {
+            const conflictDt = hasHomecareBufferConflict(activeApps, therapistId, mod, slotDate);
+            if (conflictDt) {
+                blockedHomecareWindow.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                continue;
+            }
         }
 
         if (sameSlotApps.length >= capacidadeMaxima) {
@@ -1898,7 +2015,7 @@ async function scheduleBatchForClient({
     if (toInsert.length === 0) {
         return {
             ok: false,
-            message: 'Nenhuma data foi agendada (verifique limite por horário ou modalidade incompatível).'
+            message: 'Nenhuma data foi agendada (verifique data/hora atual, limite por horário, janela de ±30 min do Homecare ou modalidade).'
         };
     }
 
@@ -1918,6 +2035,9 @@ async function scheduleBatchForClient({
     }
 
     let msg = `${qtdInserida} sessão(ões) de ${getModalityLabel(mod)} agendada(s) em bloco com sucesso.`;
+    if (blockedHomecareWindow.length > 0) {
+        msg += `\nBloqueado por janela de ±30 min do Homecare: ${blockedHomecareWindow.join(', ')}.`;
+    }
     if (blockedModality.length > 0) {
         msg += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
     }
@@ -1976,8 +2096,19 @@ async function handleSaveAppointment(event) {
     const inicioRaw = document.getElementById('ag-inicio').value;
     if (!inicioRaw) return;
 
-    const inicioIso = new Date(inicioRaw).toISOString();
+    const chosenDate = new Date(inicioRaw);
+    if (isPastDateTime(chosenDate)) {
+        if (feedback) {
+            feedback.textContent = 'Data ou horário anterior ao momento atual. Escolha uma data/hora a partir de agora.';
+            feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+            feedback.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const inicioIso = chosenDate.toISOString();
     const clientId = document.getElementById('ag-cliente-id').value;
+    const therapistId = document.getElementById('ag-terapeuta-id').value || null;
     const modalidade = normalizeModality(document.getElementById('ag-modalidade').value);
     const rawStatus = document.getElementById('ag-status').value;
     const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
@@ -1989,6 +2120,26 @@ async function handleSaveAppointment(event) {
             feedback.classList.remove('hidden');
         }
         return;
+    }
+
+    if (therapistId && modalidade === 'homecare' && status === 'agendado') {
+        const { data: therapistApps } = await supabaseClient
+            .from('appointments')
+            .select('id, therapist_id, data_hora, modalidade, status')
+            .eq('clinica_id', currentUserProfile.clinica_id)
+            .eq('therapist_id', therapistId)
+            .neq('status', 'cancelado');
+
+        const conflictDt = hasHomecareBufferConflict(therapistApps || [], therapistId, modalidade, chosenDate);
+        if (conflictDt) {
+            const conflitoStr = conflictDt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+            if (feedback) {
+                feedback.textContent = `Conflito de janela Homecare (±30 min): o terapeuta já possui atendimento próximo às ${conflitoStr}.`;
+                feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+                feedback.classList.remove('hidden');
+            }
+            return;
+        }
     }
 
     if (status === 'agendado' || status === 'falta_sem_aviso') {
@@ -2003,16 +2154,20 @@ async function handleSaveAppointment(event) {
         }
     }
 
-    const { error } = await supabaseClient.from('appointments').insert({
-        clinica_id: currentUserProfile.clinica_id,
-        client_id: clientId,
-        therapist_id: document.getElementById('ag-terapeuta-id').value || null,
-        modalidade,
-        data_hora: inicioIso,
-        duracao_minutos: 60,
-        status,
-        observacoes: document.getElementById('ag-obs').value.trim() || null
-    });
+    const { data: insertedApp, error } = await supabaseClient
+        .from('appointments')
+        .insert({
+            clinica_id: currentUserProfile.clinica_id,
+            client_id: clientId,
+            therapist_id: therapistId,
+            modalidade,
+            data_hora: inicioIso,
+            duracao_minutos: 60,
+            status,
+            observacoes: document.getElementById('ag-obs').value.trim() || null
+        })
+        .select('id')
+        .single();
 
     if (error) {
         console.error('Erro ao salvar agendamento:', error);
@@ -2028,6 +2183,16 @@ async function handleSaveAppointment(event) {
         await consumeSessionOrReplacementOnSchedule(clientId, modalidade);
     } else if (status === 'remarcado') {
         await adjustClientSessionBalance(clientId, 'agendado', 'remarcado', modalidade);
+    }
+
+    if (status === 'falta_sem_aviso') {
+        await recordNoShowInEvolution({
+            clientId,
+            therapistId,
+            appointmentId: insertedApp?.id || null,
+            dataHoraIso: inicioIso,
+            modalidade
+        });
     }
 
     document.getElementById('form-cad-agenda').reset();
@@ -2049,7 +2214,7 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
         .from('appointments')
         .update({ status: newStatus })
         .eq('id', id)
-        .select('id, status, client_id, modalidade');
+        .select('id, status, client_id, therapist_id, data_hora, modalidade');
 
     if (error) {
         console.error('Erro ao atualizar status do agendamento:', error);
@@ -2064,16 +2229,30 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
         return;
     }
 
-    const effectiveClientId = clientId || updated[0].client_id;
-    const effectiveMod = normalizeModality(updated[0].modalidade || mod);
+    const row = updated[0];
+    const effectiveClientId = clientId || row.client_id;
+    const effectiveMod = normalizeModality(row.modalidade || mod);
 
     agendaStatusCache[id] = {
         status: newStatus,
         clientId: effectiveClientId,
+        therapistId: row.therapist_id || cached.therapistId || null,
+        dataHora: row.data_hora || cached.dataHora || null,
         modalidade: effectiveMod
     };
 
     await adjustClientSessionBalance(effectiveClientId, prevStatus, newStatus, effectiveMod);
+
+    if (newStatus === 'falta_sem_aviso') {
+        await recordNoShowInEvolution({
+            clientId: effectiveClientId,
+            therapistId: row.therapist_id || cached.therapistId || null,
+            appointmentId: row.id || id,
+            dataHoraIso: row.data_hora || cached.dataHora || null,
+            modalidade: effectiveMod
+        });
+    }
+
     await loadAgendaData();
 }
 
@@ -2421,7 +2600,7 @@ function renderFinanceiroList() {
     const listEl = document.getElementById('lista-financeiro');
     if (!listEl) return;
 
-    const statusFilter = document.getElementById('fin-filter-status')?.value || 'all';
+    const statusFilter = document.getElementById('fin-filter-status')?.value || 'pendente';
     const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
 
@@ -2486,6 +2665,11 @@ function renderFinanceiroList() {
 async function loadFinanceiroData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
     const cid = currentUserProfile.clinica_id;
+
+    const statusSelect = document.getElementById('fin-filter-status');
+    if (statusSelect && !statusSelect.value) {
+        statusSelect.value = 'pendente';
+    }
 
     const unifBox = document.getElementById('fin-plano-unificado-box');
     if (unifBox) {
@@ -2728,11 +2912,22 @@ async function handleApplyPlanAndSchedule(event) {
         if (patient) {
             patient.plano_id = planId;
             patient[`sessoes_${targetMod}`] = novoSaldoModSessoes;
+            if (plan?.nome) {
+                patient.plans = { ...(patient.plans || {}), nome: plan.nome, modalidade: targetMod };
+            }
             renderStandardPatientSummaryCard('unif-patient-summary-card', patient, {
                 activeModality: targetMod,
                 extraNote: `Saldo de ${getModalityLabel(targetMod)} atualizado para ${novoSaldoModSessoes} sessão(ões).`
             });
         }
+
+        await recordPlanContractInEvolution({
+            clientId,
+            planName: plan?.nome || '',
+            qtdSessoes: qtdAdicionar,
+            modalidade: targetMod,
+            vencimentoStr: vencimento
+        });
 
         const paymentPayload = {
             clinica_id: cid,
@@ -2770,7 +2965,7 @@ async function handleApplyPlanAndSchedule(event) {
         updateFinanceiroSummary(financeiroPaymentsCache);
         renderFinanceiroList();
 
-        let resumoLote = '\nCobrança registrada com sucesso.';
+        let resumoLote = '\nCobrança registrada e início de validade anotado no prontuário.';
         const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
 
         if (agendarLote) {
@@ -2906,7 +3101,7 @@ function resetSystemViewsState() {
         finListSug.classList.add('hidden');
     }
     const finFilterStatus = document.getElementById('fin-filter-status');
-    if (finFilterStatus) finFilterStatus.value = 'all';
+    if (finFilterStatus) finFilterStatus.value = 'pendente';
 
     document.getElementById('form-plano-unificado')?.reset();
     document.getElementById('unif-feedback')?.classList.add('hidden');
