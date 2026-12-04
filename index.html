@@ -445,8 +445,8 @@
                                 <i class="fa-solid fa-spa mr-1"></i> Plano Atual
                             </p>
                             <p id="cli-dash-plano" class="font-bold text-oliveDark text-sm">Nenhum plano ativo</p>
-                            <p id="cli-dash-sessoes" class="text-xs text-inkMain/80 mt-1">Sessões restantes: 0</p>
-                            <p id="cli-dash-reposicao" class="text-xs text-inkMuted mt-1">Créditos de reposição: 0</p>
+                            <p id="cli-dash-sessoes" class="text-xs text-inkMain/80 mt-1">Sessões disponíveis: 0</p>
+                            <p id="cli-dash-reposicao" class="text-xs text-inkMuted mt-1">Detalhe por modalidade: -</p>
                         </div>
 
                         <div class="p-5 rounded-2xl bg-paper/80 border border-borderWarm">
@@ -538,7 +538,7 @@
                         </button>
                     </div>
 
-                    <!-- SUB-ABA A: CLIENTES (APENAS DADOS CADASTRAIS) -->
+                    <!-- SUB-ABA A: CLIENTES (APENAS DADOS CADASTRAIS + EXCEÇÃO DE EDIÇÃO COM SALDO E ZERAR) -->
                     <div id="cad-sub-clientes" class="hidden space-y-6">
                         <form id="form-cad-cliente" onsubmit="handleSaveClient(event)" class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
                             <h3 class="font-serif text-xl font-bold text-oliveDark">Cadastrar Novo Cliente / Paciente</h3>
@@ -577,20 +577,22 @@
                                 </div>
                             </div>
                             <div id="cli-feedback" class="hidden"></div>
-                            <!-- Resumo de saldos e botão de emergência exibidos apenas durante a edição -->
-<div id="cli-edit-balances-box" class="hidden p-4 rounded-2xl bg-paper/90 border border-borderWarm space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-xs font-bold uppercase tracking-wide text-oliveDark">Saldos Atuais do Cliente (por modalidade)</p>
-        <button
-            type="button"
-            id="cli-zero-balances-btn"
-            onclick="zeroClientBalancesInForm()"
-            class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/90 hover:bg-petal text-oliveDark border border-petal text-xs font-bold transition">
-            <i class="fa-solid fa-rotate-left mr-1"></i> Zerar Saldos e Desvincular Plano
-        </button>
-    </div>
-    <div id="cli-edit-balances-summary" class="text-xs text-inkMain"></div>
-</div>
+
+                            <!-- Resumo de saldos e botão de zerar exibidos apenas durante a edição pelo ADM -->
+                            <div id="cli-edit-balances-box" class="hidden p-4 rounded-2xl bg-paper/90 border border-borderWarm space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-xs font-bold uppercase tracking-wide text-oliveDark">Saldos Disponíveis do Cliente (por modalidade)</p>
+                                    <button
+                                        type="button"
+                                        id="cli-zero-balances-btn"
+                                        onclick="zeroClientBalancesInForm()"
+                                        class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/90 hover:bg-petal text-oliveDark border border-petal text-xs font-bold transition">
+                                        <i class="fa-solid fa-rotate-left mr-1"></i> Zerar Saldos e Desvincular Plano
+                                    </button>
+                                </div>
+                                <div id="cli-edit-balances-summary" class="text-xs text-inkMain"></div>
+                            </div>
+
                             <button type="submit" id="cli-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                                 <i class="fa-solid fa-plus mr-1"></i> Salvar Cliente
                             </button>
@@ -602,8 +604,10 @@
                         <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Resumo &amp; Consulta de Clientes</h4>
-                                <input type="search" id="cli-search-input" oninput="filterClientesList()" placeholder="Buscar por nome, e-mail ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
-                                <div id="cli-search-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                                <div class="w-full sm:w-72 space-y-1">
+                                    <input type="search" id="cli-search-input" oninput="filterClientesList()" placeholder="Buscar por nome, e-mail ou CPF..." class="w-full px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+                                    <div id="cli-search-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                                </div>
                             </div>
 
                             <div id="cli-summary-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -717,7 +721,7 @@
                                     <select id="pla-modalidade" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                                         <option value="pilates">Pilates</option>
                                         <option value="homecare">Homecare</option>
-                                        <option value="clinico">Atendimento Clínico</option>
+                                        <option value="clinica">Atendimento Clínico</option>
                                     </select>
                                 </div>
                                 <div>
@@ -757,19 +761,19 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div>
                                 <h3 class="font-serif text-xl font-bold text-oliveDark">Novo Agendamento</h3>
-                                <p class="text-xs text-inkMuted">Pilates, Homecare e Atendimento Clínico (baixa de realizado ocorre no Prontuário)</p>
+                                <p class="text-xs text-inkMuted">Pilates, Homecare e Atendimento Clínico (baixa de realizado ocorre ao registrar no Prontuário)</p>
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
                             <div class="space-y-2">
-    <label class="block text-xs font-semibold text-oliveDark">Cliente / Paciente *</label>
-    <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-    <div id="ag-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
-    <select id="ag-cliente-id" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-        <option value="">Carregando clientes...</option>
-    </select>
-</div>
+                                <label class="block text-xs font-semibold text-oliveDark">Cliente / Paciente *</label>
+                                <input type="search" id="ag-cliente-search" oninput="filterAgendaClients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                <div id="ag-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                                <select id="ag-cliente-id" onchange="onAgendaClientSelectChange()" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <option value="">Carregando clientes...</option>
+                                </select>
+                            </div>
 
                             <div class="space-y-4">
                                 <div>
@@ -781,10 +785,10 @@
 
                                 <div>
                                     <label class="block text-xs font-semibold text-oliveDark mb-1">Modalidade *</label>
-                                    <select id="ag-modalidade" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <select id="ag-modalidade" onchange="onAgendaModalityChange()" required class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                                         <option value="pilates">Pilates</option>
                                         <option value="homecare">Homecare</option>
-                                        <option value="clinico">Atendimento Clínico</option>
+                                        <option value="clinica">Atendimento Clínico</option>
                                     </select>
                                 </div>
                             </div>
@@ -806,6 +810,9 @@
                             </div>
                         </div>
 
+                        <!-- Card Padronizado do Paciente na Agenda -->
+                        <div id="ag-patient-summary-card" class="hidden"></div>
+
                         <div>
                             <label class="block text-xs font-semibold text-oliveDark mb-1">Observações</label>
                             <input type="text" id="ag-obs" placeholder="Ex.: Endereço homecare, foco respiratório..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
@@ -819,12 +826,12 @@
                     </form>
 
                     <!-- Agendamento / Remarcação em Bloco direto na Agenda -->
-                    <div class="mt-5 p-4 rounded-2xl bg-cardLight/70 border border-borderWarm space-y-3">
+                    <div id="ag-batch-box" class="mt-5 p-4 rounded-2xl bg-cardLight/70 border border-borderWarm space-y-3">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                             <div>
                                 <h4 class="text-sm font-bold text-oliveDark">Agendar ou Remarcar em Bloco</h4>
                                 <p class="text-xs text-inkMuted">
-                                    Usa o paciente selecionado acima e respeita o saldo/reposições disponíveis, limite por horário e modalidade.
+                                    Usa o paciente selecionado acima e respeita o saldo disponível para agendar, limite por horário e modalidade.
                                 </p>
                             </div>
                         </div>
@@ -843,7 +850,7 @@
                                     <select id="ag-lote-modalidade" class="w-full px-3 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark">
                                         <option value="pilates">Pilates</option>
                                         <option value="homecare">Homecare</option>
-                                        <option value="clinico">Atendimento Clínico</option>
+                                        <option value="clinica">Atendimento Clínico</option>
                                     </select>
                                 </div>
 
@@ -861,9 +868,9 @@
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label for="ag-lote-qtd" class="block text-xs font-semibold text-oliveDark mb-1">
-                                        Qtd. a agendar/remarcar (vazio = todo saldo/reposição disponível)
+                                        Qtd. a agendar/remarcar (vazio = todo saldo disponível)
                                     </label>
-                                    <input id="ag-lote-qtd" type="number" min="1" placeholder="Ex.: 4" class="w-full px-3 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark">
+                                    <input id="ag-lote-qtd" type="number" min="1" placeholder="Ex.: 8" class="w-full px-3 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark">
                                 </div>
 
                                 <div>
@@ -913,7 +920,7 @@
                                 <option value="todas">Todas as modalidades</option>
                                 <option value="pilates">Pilates</option>
                                 <option value="homecare">Homecare</option>
-                                <option value="clinico">Atendimento Clínico</option>
+                                <option value="clinica">Atendimento Clínico</option>
                             </select>
                         </div>
                         <div id="lista-agenda" class="space-y-2.5 text-xs sm:text-sm">Carregando agenda...</div>
@@ -926,26 +933,16 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <h3 class="font-serif text-xl font-bold text-oliveDark">Prontuário &amp; Evolução Clínica</h3>
-                                <p class="text-xs text-inkMuted">Busque o paciente por nome ou CPF para consultar ou registrar evoluções preservando o histórico.</p>
+                                <p class="text-xs text-inkMuted">Busque o paciente por nome ou CPF para consultar ou registrar evoluções e dar baixa como realizado.</p>
                             </div>
-                            <input type="search" id="evo-patient-search" oninput="filterEvolutionPatients()" placeholder="Buscar paciente por nome ou CPF..." class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+                            <div class="w-full sm:w-72 space-y-1">
+                                <input type="search" id="evo-patient-search" oninput="filterEvolutionPatients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
+                                <div id="evo-patient-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                            </div>
                         </div>
 
-                        <div id="evo-patient-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
-
-                        <div id="evo-selected-patient-card" class="hidden p-4 rounded-2xl bg-cardLight/85 border border-borderWarm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div class="space-y-0.5">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <p id="evo-pat-nome" class="font-bold text-oliveDark text-sm"></p>
-                                    <span id="evo-pat-status" class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark"></span>
-                                    <span id="evo-pat-cpf" class="text-xs text-inkMuted"></span>
-                                </div>
-                                <p id="evo-pat-obs" class="text-xs text-inkMain/85"></p>
-                            </div>
-                            <button type="button" onclick="goToAgendaForClient(currentEvolutionClientId)" class="cursor-pointer px-3.5 py-2 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition self-start sm:self-center">
-                                <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar Paciente
-                            </button>
-                        </div>
+                        <!-- Card Padronizado do Paciente no Prontuário -->
+                        <div id="evo-selected-patient-card" class="hidden"></div>
                     </div>
 
                     <form id="form-cad-evolucao" onsubmit="handleSaveEvolution(event)" class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
@@ -969,7 +966,7 @@
                             </div>
 
                             <div>
-                                <label class="block text-xs font-semibold text-oliveDark mb-1">Agendamento Vinculado (Opcional)</label>
+                                <label class="block text-xs font-semibold text-oliveDark mb-1">Agendamento Vinculado (Marca Realizado)</label>
                                 <select id="evo-appointment-id" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                                     <option value="">Sem vínculo específico</option>
                                 </select>
@@ -1022,20 +1019,19 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div>
                                 <h3 class="font-serif text-xl font-bold text-oliveDark">Atribuir / Renovar Plano &amp; Sessões</h3>
-                                <p class="text-xs text-inkMuted">Soma as sessões do plano ao saldo atual do paciente, gera a cobrança e opcionalmente agenda em lote.</p>
+                                <p class="text-xs text-inkMuted">Soma as sessões do plano ao saldo disponível da modalidade, gera a cobrança e opcionalmente agenda em lote.</p>
                             </div>
                             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark self-start sm:self-center">Acesso ADM</span>
                         </div>
 
                         <form id="form-plano-unificado" onsubmit="handleApplyPlanAndSchedule(event)" class="space-y-4">
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 relative">
-
                                 <div class="space-y-1.5">
-    <label class="block text-xs font-semibold text-oliveDark">Paciente Ativo (Nome ou CPF) *</label>
-    <input type="search" id="unif-cliente-search" oninput="filterUnifPatients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-    <input type="hidden" id="unif-client-id">
-    <div id="unif-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
-</div>
+                                    <label class="block text-xs font-semibold text-oliveDark">Paciente Ativo (Nome ou CPF) *</label>
+                                    <input type="search" id="unif-cliente-search" oninput="filterUnifPatients()" autocomplete="off" placeholder="Buscar paciente por nome ou CPF..." class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <input type="hidden" id="unif-client-id">
+                                    <div id="unif-cliente-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                                </div>
 
                                 <div>
                                     <label class="block text-xs font-semibold text-oliveDark mb-1">Plano *</label>
@@ -1046,11 +1042,12 @@
 
                                 <div>
                                     <label class="block text-xs font-semibold text-oliveDark mb-1">Sessões a Somar *</label>
-                                    <input type="number" min="1" id="unif-qtd-sessoes" required placeholder="Ex: 10" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                                    <input type="number" min="1" id="unif-qtd-sessoes" required placeholder="Ex: 8" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/80 border border-borderWarm text-sm focus:outline-none focus:border-olive">
                                 </div>
                             </div>
 
-                            <p id="unif-saldo-atual-info" class="text-xs text-olive font-medium"></p>
+                            <!-- Card Padronizado do Paciente no Financeiro -->
+                            <div id="unif-patient-summary-card" class="hidden"></div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-borderWarm/60">
                                 <div>
@@ -1102,7 +1099,7 @@
                                             <label class="block text-xs font-semibold text-oliveDark mb-1">Modalidade</label>
                                             <select id="unif-modalidade" class="w-full px-3 py-2 rounded-xl bg-paper border border-borderWarm text-xs">
                                                 <option value="pilates">Pilates</option>
-                                                <option value="clinico">Atendimento Clínico</option>
+                                                <option value="clinica">Atendimento Clínico</option>
                                                 <option value="homecare">Homecare</option>
                                             </select>
                                         </div>
@@ -1167,9 +1164,10 @@
                                     <option value="atrasado">Atrasados</option>
                                     <option value="pago">Pagos</option>
                                 </select>
-                                <input type="search" id="fin-list-search" oninput="renderFinanceiroList()" placeholder="Filtrar por paciente ou CPF..." class="w-full sm:w-60 px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs focus:outline-none focus:border-olive">
-                            <div id="fin-list-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs">
-                            </div>
+                                <div class="w-full sm:w-60 space-y-1">
+                                    <input type="search" id="fin-list-search" oninput="onFinanceiroListSearchInput()" autocomplete="off" placeholder="Filtrar por paciente ou CPF..." class="w-full px-3.5 py-2 rounded-xl bg-cardLight/90 border border-borderWarm text-xs focus:outline-none focus:border-olive">
+                                    <div id="fin-list-suggestions" class="hidden rounded-xl bg-cardLight border border-borderWarm divide-y divide-borderWarm/60 max-h-44 overflow-y-auto text-xs"></div>
+                                </div>
                             </div>
                         </div>
 
