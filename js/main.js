@@ -1627,9 +1627,13 @@ let agendaClientesCache = [];
 let agendaScheduledByClientModCache = {};
 
 function toggleAgendaBatchFields() {
-    const checked = document.getElementById('ag-toggle-lote')?.checked;
+    const checkbox = document.getElementById('ag-toggle-lote');
     const box = document.getElementById('ag-batch-fields');
-    if (box) box.classList.toggle('hidden', !checked);
+    if (!box) return;
+
+    const checked = Boolean(checkbox?.checked);
+    box.classList.toggle('hidden', !checked);
+    box.style.display = checked ? 'block' : 'none';
 }
 
 function goToAgendaForClient(clientId) {
