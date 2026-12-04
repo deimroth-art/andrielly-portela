@@ -536,13 +536,12 @@ async function loadClientSummary() {
 
 
 /* ==========================================================================
-   6. MOTOR DE MODALIDADES, SALDOS, JANELA HOMECARE E PRONTUÁRIO
+   6. MOTOR DE MODALIDADES, SALDOS, JANELA HOMECARE E HISTÓRICO
    ========================================================================== */
 
-const HOMECARE_TRAVEL_BEFORE_MS = 30 * 60 * 1000;  // 30 min deslocamento antes
-const HOMECARE_SESSION_MS = 50 * 60 * 1000;        // 50 min de atendimento
-const HOMECARE_TRAVEL_AFTER_MS = 30 * 60 * 1000;   // 30 min deslocamento de retorno
-const DEFAULT_APPT_DURATION_MS = 50 * 60 * 1000;
+const MODALITIES = ['pilates', 'homecare', 'clinica'];
+const HOMECARE_TRAVEL_MS = 30 * 60 * 1000; // 30 min ida e 30 min volta
+const HOMECARE_SESSION_MS = 50 * 60 * 1000; // 50 min de atendimento
 
 function normalizeModality(mod) {
     const m = String(mod || '').trim().toLowerCase();
@@ -589,43 +588,48 @@ function isPastDateTime(dateObj) {
     return dateObj.getTime() < Date.now();
 }
 
+/**
+ * Calcula a janela ocupada (em ms) de um atendimento:
+ * - Se for Homecare: inicia 30 min antes (deslocamento ida) e termina 50 min (atendimento) + 30 min (deslocamento volta) = +80 min após início.
+ * - Se for outra modalidade: dura duracao_minutos (padrão 50 min).
+ */
 function getAppointmentOccupiedWindowMs(startMs, modalidade, duracaoMinutos = 50) {
     const mod = normalizeModality(modalidade);
-    const sessionMs = Math.max(10, Number(duracaoMinutos || 50)) * 60 * 1000;
     if (mod === 'homecare') {
         return {
-            start: startMs - HOMECARE_TRAVEL_BEFORE_MS,
-            end: startMs + HOMECARE_SESSION_MS + HOMECARE_TRAVEL_AFTER_MS
+            start: startMs - HOMECARE_TRAVEL_MS,
+            end: startMs + HOMECARE_SESSION_MS + HOMECARE_TRAVEL_MS
         };
     }
+    const durMs = Math.max(15, Number(duracaoMinutos || 50)) * 60 * 1000;
     return {
         start: startMs,
-        end: startMs + sessionMs
+        end: startMs + durMs
     };
 }
 
-function hasHomecareBufferConflict(existingApps, therapistId, targetMod, candidateDate) {
-    if (!therapistId || normalizeModality(targetMod) !== 'homecare') return null;
+function findTherapistTimeConflict(existingApps, therapistId, candidateMod, candidateDate, candidateDurationMin = 50) {
+    if (!therapistId) return null;
+    const candStartMs = candidateDate.getTime();
+    if (Number.isNaN(candStartMs)) return null;
 
-    const candStart = candidateDate.getTime();
-    const candWindow = getAppointmentOccupiedWindowMs(candStart, 'homecare', 50);
+    const candWin = getAppointmentOccupiedWindowMs(candStartMs, candidateMod, candidateDurationMin);
+    const isCandidateHomecare = normalizeModality(candidateMod) === 'homecare';
 
     for (const ap of (existingApps || [])) {
         if (!ap || ap.status === 'cancelado' || ap.status === 'remarcado') continue;
         if (ap.therapist_id !== therapistId) continue;
 
-        const existingStart = new Date(ap.data_hora).getTime();
-        if (Number.isNaN(existingStart)) continue;
+        const exStartMs = new Date(ap.data_hora).getTime();
+        if (Number.isNaN(exStartMs)) continue;
 
-        const existingWindow = getAppointmentOccupiedWindowMs(
-            existingStart,
-            ap.modalidade,
-            ap.duracao_minutos || 50
-        );
+        const exMod = normalizeModality(ap.modalidade);
+        const exWin = getAppointmentOccupiedWindowMs(exStartMs, exMod, ap.duracao_minutos || 50);
 
-        const overlaps = candWindow.start < existingWindow.end && candWindow.end > existingWindow.start;
-        if (overlaps) {
-            return new Date(existingStart);
+        // Conflito se qualquer uma das janelas se sobrepõe (incluindo -30 min ida e +50m+30m volta do Homecare)
+        const overlaps = candWin.start < exWin.end && candWin.end > exWin.start;
+        if (overlaps && (isCandidateHomecare || exMod === 'homecare')) {
+            return new Date(exStartMs);
         }
     }
     return null;
@@ -1623,7 +1627,7 @@ let agendaClientesCache = [];
 let agendaScheduledByClientModCache = {};
 
 function toggleAgendaBatchFields() {
-    const checked = Boolean(document.getElementById('ag-lote-toggle')?.checked);
+    const checked = document.getElementById('ag-toggle-lote')?.checked;
     const box = document.getElementById('ag-batch-fields');
     if (box) box.classList.toggle('hidden', !checked);
 }
@@ -1664,12 +1668,12 @@ function onAgendaModalityChange() {
 }
 
 function selectAgendaClientSuggestion(clientId) {
-    const hiddenCli = document.getElementById('ag-cliente-id');
+    const hiddenId = document.getElementById('ag-cliente-id');
     const sugBox = document.getElementById('ag-cliente-suggestions');
     const searchInput = document.getElementById('ag-cliente-search');
     const cli = agendaClientesCache.find((c) => c.id === clientId);
 
-    if (hiddenCli) hiddenCli.value = clientId;
+    if (hiddenId) hiddenId.value = clientId;
     if (searchInput && cli) searchInput.value = cli.nome;
     if (sugBox) {
         sugBox.innerHTML = '';
@@ -1679,47 +1683,48 @@ function selectAgendaClientSuggestion(clientId) {
 }
 
 function filterAgendaClients() {
-    const hiddenCli = document.getElementById('ag-cliente-id');
+    const hiddenId = document.getElementById('ag-cliente-id');
     const sugBox = document.getElementById('ag-cliente-suggestions');
+    if (!sugBox) return;
+
+    if (pendingAgendaClientId) {
+        const pat = agendaClientesCache.find((c) => c.id === pendingAgendaClientId);
+        if (hiddenId) hiddenId.value = pendingAgendaClientId;
+        const searchInput = document.getElementById('ag-cliente-search');
+        if (pat && searchInput) searchInput.value = pat.nome;
+        pendingAgendaClientId = null;
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+        updateAgendaSelectedPatientCard();
+        return;
+    }
+
+    if (hiddenId) hiddenId.value = '';
+    updateAgendaSelectedPatientCard();
+
     const rawQuery = (document.getElementById('ag-cliente-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
 
-    if (hiddenCli && !rawQuery) {
-        hiddenCli.value = '';
+    if (!rawQuery) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+        return;
     }
 
-    const filtered = !rawQuery
-        ? agendaClientesCache
-        : agendaClientesCache.filter((c) => {
-            const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
-            const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
-            return nomeMatch || cpfMatch;
-        });
+    const filtered = agendaClientesCache.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
 
-    if (sugBox) {
-        if (!rawQuery) {
-            sugBox.innerHTML = '';
-            sugBox.classList.add('hidden');
-        } else if (filtered.length === 0) {
-            sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
-            sugBox.classList.remove('hidden');
-        } else {
-            sugBox.innerHTML = renderPatientSuggestionRows(filtered, (c) => `selectAgendaClientSuggestion('${c.id}')`);
-            sugBox.classList.remove('hidden');
-        }
+    if (filtered.length === 0) {
+        sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
+        sugBox.classList.remove('hidden');
+        return;
     }
 
-    if (pendingAgendaClientId) {
-        const targetCli = agendaClientesCache.find((c) => c.id === pendingAgendaClientId);
-        if (hiddenCli) hiddenCli.value = pendingAgendaClientId;
-        const searchInput = document.getElementById('ag-cliente-search');
-        if (targetCli && searchInput) searchInput.value = targetCli.nome;
-        pendingAgendaClientId = null;
-    } else if (rawQuery && filtered.length === 1 && hiddenCli) {
-        hiddenCli.value = filtered[0].id;
-    }
-
-    updateAgendaSelectedPatientCard();
+    sugBox.innerHTML = renderPatientSuggestionRows(filtered, (c) => `selectAgendaClientSuggestion('${c.id}')`);
+    sugBox.classList.remove('hidden');
 }
 
 async function loadAgendaData() {
@@ -1814,21 +1819,16 @@ async function loadAgendaData() {
     });
 
     listaEl.innerHTML = items.map((item) => {
-        const dtObj = new Date(item.data_hora);
-        const dt = dtObj.toLocaleString('pt-BR', {
+        const dt = new Date(item.data_hora).toLocaleString('pt-BR', {
             dateStyle: 'short',
             timeStyle: 'short'
         });
         const mod = normalizeModality(item.modalidade);
         const saldoDisp = getClientModalityBalance(item.clients, mod);
         const agendadosMod = agendadosPorClienteMod[`${item.client_id}::${mod}`] || 0;
-
-        let homecareWindowBadge = '';
-        if (mod === 'homecare') {
-            const idaStr = new Date(dtObj.getTime() - HOMECARE_TRAVEL_BEFORE_MS).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-            const voltaStr = new Date(dtObj.getTime() + HOMECARE_SESSION_MS + HOMECARE_TRAVEL_AFTER_MS).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-            homecareWindowBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blush/80 text-oliveDark">Janela ocupada: ${idaStr} às ${voltaStr} (30m ida + 50m + 30m volta)</span>`;
-        }
+        const homecareWindowBadge = mod === 'homecare'
+            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blush/80 text-oliveDark">Janela -30 min / +50m+30m bloqueada</span>'
+            : '';
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
@@ -1942,8 +1942,11 @@ async function scheduleBatchForClient({
     if (!supabaseClient || !currentUserProfile?.clinica_id) {
         return { ok: false, message: 'Sessão ou clínica não identificada.' };
     }
-    if (!clientId || !therapistId || !startDateStr || !timeStr || weekdays.length === 0) {
-        return { ok: false, message: 'Pesquise e selecione o paciente e preencha terapeuta, data inicial, horário e ao menos um dia da semana.' };
+    if (!clientId) {
+        return { ok: false, message: 'Busque e selecione um paciente na caixa superior antes de aplicar em bloco.' };
+    }
+    if (!therapistId || !startDateStr || !timeStr || weekdays.length === 0) {
+        return { ok: false, message: 'Preencha terapeuta, data inicial, horário e ao menos um dia da semana.' };
     }
 
     const [y, m, d] = startDateStr.split('-').map(Number);
@@ -1958,6 +1961,7 @@ async function scheduleBatchForClient({
 
     const cid = currentUserProfile.clinica_id;
     const mod = normalizeModality(modalidade);
+    const durMin = mod === 'homecare' ? 50 : 60;
     const vagasDisponiveis = await getClientSchedulableCapacity(clientId, mod);
 
     if (vagasDisponiveis <= 0) {
@@ -1973,7 +1977,7 @@ async function scheduleBatchForClient({
 
     const { data: existingApps, error: errExisting } = await supabaseClient
         .from('appointments')
-        .select('id, therapist_id, data_hora, duracao_minutos, modalidade, status')
+        .select('id, therapist_id, data_hora, modalidade, duracao_minutos, status')
         .eq('clinica_id', cid)
         .eq('therapist_id', therapistId)
         .neq('status', 'cancelado');
@@ -2003,12 +2007,10 @@ async function scheduleBatchForClient({
             continue;
         }
 
-        if (mod === 'homecare') {
-            const conflictDt = hasHomecareBufferConflict(activeApps, therapistId, mod, slotDate);
-            if (conflictDt) {
-                blockedHomecareWindow.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
-                continue;
-            }
+        const conflictDt = findTherapistTimeConflict(activeApps, therapistId, mod, slotDate, durMin);
+        if (conflictDt) {
+            blockedHomecareWindow.push(slotDate.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+            continue;
         }
 
         if (sameSlotApps.length >= capacidadeMaxima) {
@@ -2016,24 +2018,22 @@ async function scheduleBatchForClient({
             continue;
         }
 
-        const slotRecord = {
+        toInsert.push({
             clinica_id: cid,
             client_id: clientId,
             therapist_id: therapistId,
             modalidade: mod,
             data_hora: slotIso,
-            duracao_minutos: 50,
+            duracao_minutos: durMin,
             status: 'agendado',
             observacoes
-        };
-        toInsert.push(slotRecord);
-        activeApps.push({ ...slotRecord, id: `pending-${toInsert.length}` });
+        });
     }
 
     if (toInsert.length === 0) {
         return {
             ok: false,
-            message: 'Nenhuma data foi agendada (verifique data/hora atual, limite por horário, janela de deslocamento do Homecare ou modalidade).'
+            message: 'Nenhuma data foi agendada (verifique data/hora atual, limite por horário, janela -30m/+50m+30m do Homecare ou modalidade).'
         };
     }
 
@@ -2054,7 +2054,7 @@ async function scheduleBatchForClient({
 
     let msg = `${qtdInserida} sessão(ões) de ${getModalityLabel(mod)} agendada(s) em bloco com sucesso.`;
     if (blockedHomecareWindow.length > 0) {
-        msg += `\nBloqueado por janela de Homecare (30m ida + 50m + 30m volta): ${blockedHomecareWindow.join(', ')}.`;
+        msg += `\nBloqueado por janela Homecare (-30m / +50m atendimento + 30m retorno): ${blockedHomecareWindow.join(', ')}.`;
     }
     if (blockedModality.length > 0) {
         msg += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
@@ -2101,8 +2101,8 @@ async function handleAgendaBatchSchedule(event) {
     }
 
     if (result.ok) {
-        document.querySelectorAll('input[name="ag-lote-dias"]').forEach((el) => { el.checked = false; });
-        if (document.getElementById('ag-lote-qtd')) document.getElementById('ag-lote-qtd').value = '';
+        document.getElementById('ag-lote-qtd').value = '';
+        document.querySelectorAll('input[name="ag-lote-dias"]').forEach((cb) => { cb.checked = false; });
         updateAgendaSelectedPatientCard();
     }
 }
@@ -2129,31 +2129,32 @@ async function handleSaveAppointment(event) {
     const clientId = document.getElementById('ag-cliente-id').value;
     const therapistId = document.getElementById('ag-terapeuta-id').value || null;
     const modalidade = normalizeModality(document.getElementById('ag-modalidade').value);
+    const durMin = modalidade === 'homecare' ? 50 : 60;
     const rawStatus = document.getElementById('ag-status').value;
     const status = rawStatus === 'realizado' ? 'agendado' : rawStatus;
 
     if (!clientId) {
         if (feedback) {
-            feedback.textContent = 'Pesquise e selecione um paciente na caixa superior antes de agendar.';
+            feedback.textContent = 'Busque e selecione um paciente na caixa superior antes de agendar.';
             feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
             feedback.classList.remove('hidden');
         }
         return;
     }
 
-    if (therapistId && modalidade === 'homecare' && status === 'agendado') {
+    if (therapistId && status === 'agendado') {
         const { data: therapistApps } = await supabaseClient
             .from('appointments')
-            .select('id, therapist_id, data_hora, duracao_minutos, modalidade, status')
+            .select('id, therapist_id, data_hora, modalidade, duracao_minutos, status')
             .eq('clinica_id', currentUserProfile.clinica_id)
             .eq('therapist_id', therapistId)
             .neq('status', 'cancelado');
 
-        const conflictDt = hasHomecareBufferConflict(therapistApps || [], therapistId, modalidade, chosenDate);
+        const conflictDt = findTherapistTimeConflict(therapistApps || [], therapistId, modalidade, chosenDate, durMin);
         if (conflictDt) {
             const conflitoStr = conflictDt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
             if (feedback) {
-                feedback.textContent = `Conflito de janela Homecare (30m ida + 50m sessão + 30m volta): o terapeuta possui atendimento próximo às ${conflitoStr}.`;
+                feedback.textContent = `Conflito de horário/janela Homecare (-30 min ida / +50 min atendimento + 30 min retorno): o terapeuta já possui atendimento às ${conflitoStr}.`;
                 feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
                 feedback.classList.remove('hidden');
             }
@@ -2181,7 +2182,7 @@ async function handleSaveAppointment(event) {
             therapist_id: therapistId,
             modalidade,
             data_hora: inicioIso,
-            duracao_minutos: 50,
+            duracao_minutos: durMin,
             status,
             observacoes: document.getElementById('ag-obs').value.trim() || null
         })
@@ -2214,7 +2215,8 @@ async function handleSaveAppointment(event) {
         });
     }
 
-    document.getElementById('form-cad-agenda').reset();
+    document.getElementById('ag-inicio').value = '';
+    document.getElementById('ag-obs').value = '';
     if (feedback) {
         feedback.textContent = 'Horário agendado com sucesso!';
         feedback.className = 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
@@ -2356,3 +2358,787 @@ async function loadEvolutionData() {
     if (selTer) {
         selTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
             (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+    }
+
+    if (currentEvolutionClientId) {
+        const stillActive = evolutionPatientsCache.some((c) => c.id === currentEvolutionClientId);
+        if (stillActive) {
+            await selectEvolutionPatient(currentEvolutionClientId);
+        } else {
+            currentEvolutionClientId = null;
+            renderStandardPatientSummaryCard('evo-selected-patient-card', null);
+            const listEl = document.getElementById('lista-evolucoes');
+            if (listEl) listEl.innerHTML = 'Selecione ou busque um paciente ativo acima para visualizar o histórico.';
+        }
+    }
+}
+
+async function selectEvolutionPatient(clientId) {
+    if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
+
+    currentEvolutionClientId = clientId;
+    const cid = currentUserProfile.clinica_id;
+
+    const sugBox = document.getElementById('evo-patient-suggestions');
+    const searchInput = document.getElementById('evo-patient-search');
+    const pat = evolutionPatientsCache.find((c) => c.id === clientId);
+
+    if (searchInput && pat) searchInput.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+
+    if (pat) {
+        renderStandardPatientSummaryCard('evo-selected-patient-card', pat, {
+            extraNote: pat.observacoes_clinicas
+                ? `Observações gerais: ${pat.observacoes_clinicas}`
+                : 'Sem observações gerais cadastradas.'
+        });
+    }
+
+    const [{ data: apps }, { data: evolutions, error: errEvo }] = await Promise.all([
+        supabaseClient
+            .from('appointments')
+            .select('id, data_hora, modalidade, status')
+            .eq('clinica_id', cid)
+            .eq('client_id', clientId)
+            .order('data_hora', { ascending: false }),
+        supabaseClient
+            .from('evolutions')
+            .select('id, tipo_registro, descricao_clinica, orientacoes_cliente, appointment_id, created_at, therapists(nome)')
+            .eq('clinica_id', cid)
+            .eq('client_id', clientId)
+            .order('created_at', { ascending: false })
+    ]);
+
+    const selApp = document.getElementById('evo-appointment-id');
+    if (selApp) {
+        selApp.innerHTML = '<option value="">Sem vínculo específico</option>' +
+            (apps || []).map((a) => {
+                const dt = new Date(a.data_hora).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                return `<option value="${a.id}">${dt} • ${getModalityLabel(a.modalidade)} (${a.status})</option>`;
+            }).join('');
+    }
+
+    const listEl = document.getElementById('lista-evolucoes');
+    if (!listEl) return;
+
+    if (errEvo) {
+        listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar histórico: ${errEvo.message}</p>`;
+        return;
+    }
+
+    if (!evolutions || evolutions.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum registro clínico encontrado para este paciente ainda.</p>';
+        return;
+    }
+
+    const tipoLabels = {
+        avaliacao_inicial: 'Avaliação Inicial',
+        evolucao: 'Evolução de Atendimento',
+        alta: 'Alta / Encerramento'
+    };
+
+    listEl.innerHTML = evolutions.map((ev) => {
+        const dt = new Date(ev.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        const tipoTexto = tipoLabels[ev.tipo_registro] || ev.tipo_registro;
+        return `
+            <article class="p-4 rounded-2xl bg-cardLight/85 border border-borderWarm space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">${tipoTexto}</span>
+                        <span class="text-xs font-semibold text-oliveDark">${dt}</span>
+                        ${ev.therapists?.nome ? `<span class="text-xs text-inkMuted">• Terapeuta: ${ev.therapists.nome}</span>` : ''}
+                    </div>
+                    <button type="button" onclick="deleteEvolutionItem('${ev.id}')" class="cursor-pointer px-2.5 py-1 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                        Excluir
+                    </button>
+                </div>
+                <p class="text-inkMain whitespace-pre-line">${ev.descricao_clinica}</p>
+                ${ev.orientacoes_cliente ? `<p class="text-xs text-olive font-medium pt-1 border-t border-borderWarm/60">Orientações: ${ev.orientacoes_cliente}</p>` : ''}
+            </article>
+        `;
+    }).join('');
+}
+
+async function handleSaveEvolution(event) {
+    event.preventDefault();
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+
+    if (!currentEvolutionClientId) {
+        showEvolutionFeedback('Selecione ou busque um paciente antes de salvar o prontuário.', true);
+        return;
+    }
+
+    const therapistId = document.getElementById('evo-terapeuta-id').value || null;
+    const appointmentId = document.getElementById('evo-appointment-id').value || null;
+    const tipoRegistro = document.getElementById('evo-tipo-registro').value;
+    const descricaoClinica = document.getElementById('evo-descricao-clinica').value.trim();
+    const orientacoesCliente = document.getElementById('evo-orientacoes-cliente').value.trim() || null;
+
+    const { error } = await supabaseClient.from('evolutions').insert({
+        clinica_id: currentUserProfile.clinica_id,
+        client_id: currentEvolutionClientId,
+        therapist_id: therapistId,
+        appointment_id: appointmentId,
+        tipo_registro: tipoRegistro,
+        descricao_clinica: descricaoClinica,
+        orientacoes_cliente: orientacoesCliente
+    });
+
+    if (error) {
+        showEvolutionFeedback('Erro ao salvar no prontuário: ' + error.message, true);
+        return;
+    }
+
+    if (appointmentId) {
+        await supabaseClient
+            .from('appointments')
+            .update({ status: 'realizado' })
+            .eq('id', appointmentId);
+    }
+
+    document.getElementById('form-cad-evolucao').reset();
+    showEvolutionFeedback('Registro salvo no prontuário com sucesso!');
+    await selectEvolutionPatient(currentEvolutionClientId);
+}
+
+async function deleteEvolutionItem(evolutionId) {
+    if (!supabaseClient || !evolutionId) return;
+    const { error } = await supabaseClient.from('evolutions').delete().eq('id', evolutionId);
+    if (error) {
+        alert('Erro ao excluir registro: ' + error.message);
+        return;
+    }
+    if (currentEvolutionClientId) {
+        await selectEvolutionPatient(currentEvolutionClientId);
+    }
+}
+
+
+/* ==========================================================================
+   11. MÓDULO FINANCEIRO (`payments`) E FLUXO UNIFICADO DE PLANOS
+   ========================================================================== */
+
+let financeiroPatientsCache = [];
+let financeiroPlansCache = [];
+let financeiroPaymentsCache = [];
+
+function formatCurrencyBRL(value) {
+    const num = Number(value || 0);
+    return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function isAdminOrMaster() {
+    return Boolean(
+        currentUserProfile?.is_master ||
+        currentUserProfile?.is_adm ||
+        currentUserProfile?.tipo_perfil === 'super_adm'
+    );
+}
+
+function applyAgendaPermissionsForRole() {
+    const canCreateOrDelete = isAdminOrMaster();
+    const formAgenda = document.getElementById('form-cad-agenda');
+    if (formAgenda) {
+        formAgenda.classList.toggle('hidden', !canCreateOrDelete);
+    }
+}
+
+function showFinanceiroFeedback(msg, isError = false) {
+    const el = document.getElementById('fin-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+    el.classList.remove('hidden');
+}
+
+function updateFinanceiroSummary(payments) {
+    const list = payments || [];
+    let aReceber = 0;
+    let recebido = 0;
+    let abertos = 0;
+
+    list.forEach((item) => {
+        const valor = Number(item.valor || 0);
+        if (item.status === 'pago') {
+            recebido += valor;
+        } else {
+            aReceber += valor;
+            abertos += 1;
+        }
+    });
+
+    if (document.getElementById('fin-stat-areceber')) document.getElementById('fin-stat-areceber').textContent = formatCurrencyBRL(aReceber);
+    if (document.getElementById('fin-stat-recebido')) document.getElementById('fin-stat-recebido').textContent = formatCurrencyBRL(recebido);
+    if (document.getElementById('fin-stat-abertos')) document.getElementById('fin-stat-abertos').textContent = String(abertos);
+}
+
+function onFinanceiroListSearchInput() {
+    const sugBox = document.getElementById('fin-list-suggestions');
+    const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (sugBox) {
+        if (!rawQuery) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        } else {
+            const matches = financeiroPatientsCache.filter((c) => {
+                const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+                const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+                return nomeMatch || cpfMatch;
+            });
+
+            sugBox.innerHTML = matches.length === 0
+                ? '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>'
+                : renderPatientSuggestionRows(matches, (c) => `selectFinanceiroListPatient('${c.id}')`);
+            sugBox.classList.remove('hidden');
+        }
+    }
+
+    renderFinanceiroList();
+}
+
+function selectFinanceiroListPatient(clientId) {
+    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
+    const input = document.getElementById('fin-list-search');
+    const sugBox = document.getElementById('fin-list-suggestions');
+    if (input && pat) input.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+    renderFinanceiroList();
+}
+
+function renderFinanceiroList() {
+    const listEl = document.getElementById('lista-financeiro');
+    if (!listEl) return;
+
+    const statusFilter = document.getElementById('fin-filter-status')?.value || 'pendente';
+    const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    const filtered = financeiroPaymentsCache.filter((item) => {
+        if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+        if (!rawQuery) return true;
+
+        const nome = (item.clients?.nome || '').toLowerCase();
+        const desc = (item.descricao || '').toLowerCase();
+        const cpf = onlyDigits(item.clients?.cpf);
+        const nomeMatch = nome.includes(rawQuery) || desc.includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && cpf.includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum lançamento financeiro encontrado para o filtro selecionado.</p>';
+        return;
+    }
+
+    const statusLabels = {
+        pendente: 'Pendente',
+        atrasado: 'Atrasado',
+        pago: 'Pago'
+    };
+
+    listEl.innerHTML = filtered.map((item) => {
+        const isPago = item.status === 'pago';
+        const venc = item.data_vencimento ? new Date(item.data_vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-';
+        const pag = item.data_pagamento ? new Date(item.data_pagamento + 'T00:00:00').toLocaleDateString('pt-BR') : null;
+
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/85 border border-borderWarm">
+                <div class="space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-bold text-oliveDark">${item.clients?.nome || 'Paciente'}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isPago ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'}">
+                            ${statusLabels[item.status] || item.status}
+                        </span>
+                        <span class="text-xs font-bold text-olive">${formatCurrencyBRL(item.valor)}</span>
+                    </div>
+                    <p class="text-xs text-inkMain/90">${item.descricao}${item.plans?.nome ? ' • Plano: ' + item.plans.nome : ''}</p>
+                    <p class="text-xs text-inkMuted">
+                        Vencimento: ${venc}${pag ? ' • Pago em: ' + pag : ''}${item.forma_pagamento ? ' • ' + item.forma_pagamento : ''}${item.comprovante_info ? ' • ' + item.comprovante_info : ''}
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 self-start sm:self-center">
+                    ${!isPago ? `
+                        <button type="button" onclick="markPaymentAsPaid('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
+                            Marcar Pago
+                        </button>
+                    ` : ''}
+                    <button type="button" onclick="deletePaymentItem('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                        Excluir
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadFinanceiroData() {
+    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
+    const cid = currentUserProfile.clinica_id;
+
+    const statusSelect = document.getElementById('fin-filter-status');
+    if (statusSelect && !statusSelect.value) {
+        statusSelect.value = 'pendente';
+    }
+
+    const unifBox = document.getElementById('fin-plano-unificado-box');
+    if (unifBox) {
+        unifBox.classList.toggle('hidden', !isAdminOrMaster());
+    }
+
+    const [{ data: clientes }, { data: planos }, { data: terapeutas }, { data: pagamentos, error: errPay }] = await Promise.all([
+        supabaseClient
+            .from('clients')
+            .select('*, plans(nome, modalidade)')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('plans')
+            .select('id, nome, valor, qtd_sessoes, modalidade, ativo')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('therapists')
+            .select('id, nome, ativo')
+            .eq('clinica_id', cid)
+            .order('nome'),
+        supabaseClient
+            .from('payments')
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at, clients(nome, cpf), plans(nome)')
+            .eq('clinica_id', cid)
+            .order('data_vencimento', { ascending: false })
+    ]);
+
+    financeiroPatientsCache = clientes || [];
+    financeiroPlansCache = (planos || []).filter((p) => p.ativo !== false);
+
+    const unifPlanSelect = document.getElementById('unif-plan-id');
+    if (unifPlanSelect) {
+        unifPlanSelect.innerHTML = '<option value="">Selecione um plano...</option>' +
+            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${p.qtd_sessoes || 0} sessões • ${formatCurrencyBRL(p.valor)})</option>`).join('');
+    }
+
+    const unifTerSelect = document.getElementById('unif-terapeuta-id');
+    if (unifTerSelect) {
+        unifTerSelect.innerHTML = '<option value="">Selecionar...</option>' +
+            (terapeutas || [])
+                .filter((t) => t.ativo !== false)
+                .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
+    }
+
+    if (errPay) {
+        const listEl = document.getElementById('lista-financeiro');
+        if (listEl) listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar lançamentos: ${errPay.message}</p>`;
+        return;
+    }
+
+    financeiroPaymentsCache = pagamentos || [];
+    updateFinanceiroSummary(financeiroPaymentsCache);
+    renderFinanceiroList();
+}
+
+function toggleUnifBatchFields() {
+    const checked = document.getElementById('unif-agendar-lote')?.checked;
+    const box = document.getElementById('unif-batch-fields');
+    if (box) box.classList.toggle('hidden', !checked);
+}
+
+function showUnifFeedback(msg, isError = false) {
+    const el = document.getElementById('unif-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium whitespace-pre-line'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium whitespace-pre-line';
+    el.classList.remove('hidden');
+}
+
+function filterUnifPatients() {
+    const sugBox = document.getElementById('unif-cliente-suggestions');
+    const hiddenId = document.getElementById('unif-client-id');
+    if (!sugBox) return;
+
+    if (hiddenId) hiddenId.value = '';
+    renderStandardPatientSummaryCard('unif-patient-summary-card', null);
+
+    const rawQuery = (document.getElementById('unif-cliente-search')?.value || '').trim().toLowerCase();
+    const digitQuery = onlyDigits(rawQuery);
+
+    if (!rawQuery) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+        return;
+    }
+
+    const activeOnly = financeiroPatientsCache.filter((c) => c.ativo !== false);
+    const matches = activeOnly.filter((c) => {
+        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
+        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
+        return nomeMatch || cpfMatch;
+    });
+
+    if (matches.length === 0) {
+        sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente ativo encontrado.</div>';
+        sugBox.classList.remove('hidden');
+        return;
+    }
+
+    sugBox.innerHTML = renderPatientSuggestionRows(matches, (c) => `selectUnifPatient('${c.id}')`);
+    sugBox.classList.remove('hidden');
+}
+
+function selectUnifPatient(clientId) {
+    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
+    const searchInput = document.getElementById('unif-cliente-search');
+    const hiddenId = document.getElementById('unif-client-id');
+    const sugBox = document.getElementById('unif-cliente-suggestions');
+    const planSelect = document.getElementById('unif-plan-id');
+
+    if (hiddenId) hiddenId.value = clientId;
+    if (searchInput && pat) searchInput.value = pat.nome;
+    if (sugBox) {
+        sugBox.innerHTML = '';
+        sugBox.classList.add('hidden');
+    }
+
+    if (pat) {
+        renderStandardPatientSummaryCard('unif-patient-summary-card', pat, {
+            extraNote: 'As novas sessões do plano serão somadas ao saldo disponível da modalidade escolhida.'
+        });
+    }
+
+    if (planSelect && pat?.plano_id) {
+        planSelect.value = pat.plano_id;
+        onUnifPlanChange();
+    }
+}
+
+function onUnifPlanChange() {
+    const planId = document.getElementById('unif-plan-id')?.value;
+    const plan = financeiroPlansCache.find((p) => p.id === planId);
+    if (!plan) return;
+
+    const sessInput = document.getElementById('unif-qtd-sessoes');
+    const valInput = document.getElementById('unif-valor');
+    const modSelect = document.getElementById('unif-modalidade');
+
+    if (sessInput && plan.qtd_sessoes != null) sessInput.value = Number(plan.qtd_sessoes);
+    if (valInput && plan.valor != null) valInput.value = Number(plan.valor).toFixed(2);
+    if (modSelect && plan.modalidade) {
+        modSelect.value = normalizeModality(plan.modalidade);
+    }
+}
+
+function isIncompatibleModality(existingMod, targetMod) {
+    const a = normalizeModality(existingMod);
+    const b = normalizeModality(targetMod);
+    return (a === 'homecare' && b !== 'homecare') || (b === 'homecare' && a !== 'homecare');
+}
+
+function buildRecurringSlots(startDateStr, timeStr, weekdays, maxOccurrences, maxWeeks = 24) {
+    const slots = [];
+    if (!startDateStr || !timeStr || weekdays.length === 0 || maxOccurrences <= 0) return slots;
+
+    const [year, month, day] = startDateStr.split('-').map(Number);
+    const [hour, minute] = timeStr.split(':').map(Number);
+
+    const cursor = new Date(year, month - 1, day, hour, minute, 0);
+    const limitDate = new Date(year, month - 1, day + maxWeeks * 7, hour, minute, 0);
+
+    while (cursor <= limitDate && slots.length < maxOccurrences * 2) {
+        if (weekdays.includes(cursor.getDay())) {
+            slots.push(new Date(cursor.getTime()));
+        }
+        cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return slots;
+}
+
+async function handleApplyPlanAndSchedule(event) {
+    event.preventDefault();
+
+    try {
+        if (!supabaseClient || !currentUserProfile?.clinica_id) {
+            showUnifFeedback('Sessão ou clínica não identificada. Faça login novamente.', true);
+            return;
+        }
+
+        if (!isAdminOrMaster()) {
+            showUnifFeedback('Apenas usuários ADM ou Master podem atribuir ou renovar planos.', true);
+            return;
+        }
+
+        const cid = currentUserProfile.clinica_id;
+        const clientId = document.getElementById('unif-client-id')?.value;
+        const planId = document.getElementById('unif-plan-id')?.value;
+        const qtdAdicionar = Number(document.getElementById('unif-qtd-sessoes')?.value || 0);
+        const valorRaw = (document.getElementById('unif-valor')?.value || '').replace(',', '.');
+        const valor = Number(valorRaw);
+        const vencimento = document.getElementById('unif-vencimento')?.value || null;
+        const formaPag = document.getElementById('unif-forma-pagamento')?.value || null;
+        const statusPag = document.getElementById('unif-status-pagamento')?.value || 'pendente';
+
+        if (!clientId) {
+            showUnifFeedback('Selecione um paciente ativo na lista de sugestões antes de aplicar o plano.', true);
+            return;
+        }
+        if (!planId || qtdAdicionar <= 0) {
+            showUnifFeedback('Selecione um plano e informe uma quantidade de sessões válida.', true);
+            return;
+        }
+        if (valorRaw === '' || Number.isNaN(valor) || valor < 0) {
+            showUnifFeedback('Informe um valor de cobrança válido.', true);
+            return;
+        }
+        if (!vencimento) {
+            showUnifFeedback('Informe a data de vencimento da cobrança.', true);
+            return;
+        }
+
+        const patient = financeiroPatientsCache.find((c) => c.id === clientId);
+        const plan = financeiroPlansCache.find((p) => p.id === planId);
+        const targetMod = normalizeModality(document.getElementById('unif-modalidade')?.value || plan?.modalidade || 'pilates');
+
+        const saldoAtualMod = getClientModalityBalance(patient, targetMod);
+        const novoSaldoModSessoes = saldoAtualMod + qtdAdicionar;
+        const hojeIso = new Date().toISOString().slice(0, 10);
+
+        const { error: errClient } = await supabaseClient
+            .from('clients')
+            .update({
+                plano_id: planId,
+                [`sessoes_${targetMod}`]: novoSaldoModSessoes
+            })
+            .eq('id', clientId)
+            .eq('clinica_id', cid);
+
+        if (errClient) {
+            console.error('Erro ao atualizar saldo do cliente:', errClient);
+            showUnifFeedback('Erro ao atualizar saldo de sessões do paciente: ' + errClient.message, true);
+            return;
+        }
+
+        if (patient) {
+            patient.plano_id = planId;
+            patient[`sessoes_${targetMod}`] = novoSaldoModSessoes;
+            if (plan?.nome) {
+                patient.plans = { ...(patient.plans || {}), nome: plan.nome, modalidade: targetMod };
+            }
+            renderStandardPatientSummaryCard('unif-patient-summary-card', patient, {
+                activeModality: targetMod,
+                extraNote: `Saldo de ${getModalityLabel(targetMod)} atualizado para ${novoSaldoModSessoes} sessão(ões).`
+            });
+        }
+
+        await recordPlanContractInEvolution({
+            clientId,
+            planName: plan?.nome || '',
+            qtdSessoes: qtdAdicionar,
+            modalidade: targetMod,
+            vencimentoStr: vencimento
+        });
+
+        const paymentPayload = {
+            clinica_id: cid,
+            client_id: clientId,
+            plan_id: planId,
+            descricao: `Plano ${plan?.nome || ''} (${qtdAdicionar} sessões - ${getModalityLabel(targetMod)})`,
+            valor,
+            data_vencimento: vencimento,
+            data_pagamento: statusPag === 'pago' ? hojeIso : null,
+            forma_pagamento: formaPag,
+            status: statusPag,
+            comprovante_info: 'Gerado via atribuição/renovação de plano'
+        };
+
+        const { data: insertedPay, error: errPay } = await supabaseClient
+            .from('payments')
+            .insert(paymentPayload)
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at')
+            .single();
+
+        if (errPay) {
+            console.error('Erro ao inserir cobrança em payments:', errPay, paymentPayload);
+            await loadFinanceiroData();
+            showUnifFeedback(`Sessões somadas (${novoSaldoModSessoes} em ${getModalityLabel(targetMod)}), mas falhou ao criar cobrança: ${errPay.message}`, true);
+            return;
+        }
+
+        const novoItemTela = {
+            ...(insertedPay || paymentPayload),
+            id: insertedPay?.id || `temp-${Date.now()}`,
+            clients: { nome: patient?.nome || 'Paciente', cpf: patient?.cpf || '' },
+            plans: { nome: plan?.nome || '' }
+        };
+        financeiroPaymentsCache = [novoItemTela, ...(financeiroPaymentsCache || [])];
+        updateFinanceiroSummary(financeiroPaymentsCache);
+        renderFinanceiroList();
+
+        let resumoLote = '\nCobrança registrada e início de validade anotado no prontuário.';
+        const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
+
+        if (agendarLote) {
+            const therapistId = document.getElementById('unif-terapeuta-id')?.value || null;
+            const dataInicio = document.getElementById('unif-data-inicio')?.value;
+            const hora = document.getElementById('unif-hora')?.value;
+            const maxCapacity = Math.max(1, Number(document.getElementById('unif-max-capacidade')?.value || 3));
+            const diasSelecionados = Array.from(document.querySelectorAll('input[name="unif-dias"]:checked'))
+                .map((el) => Number(el.value));
+
+            if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
+                resumoLote += '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
+            } else {
+                const batchResult = await scheduleBatchForClient({
+                    clientId,
+                    therapistId,
+                    modalidade: targetMod,
+                    startDateStr: dataInicio,
+                    timeStr: hora,
+                    weekdays: diasSelecionados,
+                    maxSessions: qtdAdicionar,
+                    maxCapacity,
+                    observacoes: `Pacote plano ${plan?.nome || ''}`
+                });
+                if (!batchResult.ok) {
+                    console.error('Falha no agendamento em lote:', batchResult);
+                }
+                resumoLote += `\n${batchResult.message}`;
+            }
+        }
+
+        showUnifFeedback(`Plano aplicado! Saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
+        document.getElementById('form-plano-unificado')?.reset();
+        document.getElementById('unif-client-id').value = '';
+        renderStandardPatientSummaryCard('unif-patient-summary-card', null);
+        toggleUnifBatchFields();
+        await loadFinanceiroData();
+    } catch (err) {
+        console.error('Erro inesperado em handleApplyPlanAndSchedule:', err);
+        showUnifFeedback('Erro inesperado ao processar: ' + (err?.message || String(err)), true);
+    }
+}
+
+async function markPaymentAsPaid(paymentId) {
+    if (!supabaseClient || !paymentId) return;
+    const hojeIso = new Date().toISOString().slice(0, 10);
+
+    const { error } = await supabaseClient
+        .from('payments')
+        .update({ status: 'pago', data_pagamento: hojeIso })
+        .eq('id', paymentId);
+
+    if (error) {
+        alert('Erro ao atualizar pagamento: ' + error.message);
+        return;
+    }
+
+    await loadFinanceiroData();
+}
+
+async function deletePaymentItem(paymentId) {
+    if (!supabaseClient || !paymentId) return;
+    const { error } = await supabaseClient.from('payments').delete().eq('id', paymentId);
+    if (error) {
+        alert('Erro ao excluir lançamento: ' + error.message);
+        return;
+    }
+    await loadFinanceiroData();
+}
+
+function resetSystemViewsState() {
+    if (typeof cancelCadastroEdit === 'function') {
+        cancelCadastroEdit('client');
+        cancelCadastroEdit('therapist');
+    }
+    document.getElementById('form-cad-plano')?.reset();
+    document.getElementById('cli-feedback')?.classList.add('hidden');
+    document.getElementById('ter-feedback')?.classList.add('hidden');
+    document.getElementById('pla-feedback')?.classList.add('hidden');
+
+    const cliSearch = document.getElementById('cli-search-input');
+    if (cliSearch) cliSearch.value = '';
+    const cliSug = document.getElementById('cli-search-suggestions');
+    if (cliSug) {
+        cliSug.innerHTML = '';
+        cliSug.classList.add('hidden');
+    }
+    const terSearch = document.getElementById('ter-search-input');
+    if (terSearch) terSearch.value = '';
+
+    activeClienteSummaryFilter = null;
+    activeTerapeutaSummaryFilter = null;
+    highlightSummaryCard('cli', ['all', 'ativo_com_plano', 'ativo_sem_plano', 'inativo'], null);
+    highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], null);
+
+    document.getElementById('form-cad-agenda')?.reset();
+    const agCliId = document.getElementById('ag-cliente-id');
+    if (agCliId) agCliId.value = '';
+    const agToggleLote = document.getElementById('ag-toggle-lote');
+    if (agToggleLote) agToggleLote.checked = false;
+    document.getElementById('ag-batch-fields')?.classList.add('hidden');
+    document.getElementById('ag-feedback')?.classList.add('hidden');
+    document.getElementById('ag-lote-feedback')?.classList.add('hidden');
+    renderStandardPatientSummaryCard('ag-patient-summary-card', null);
+    const agSearch = document.getElementById('ag-cliente-search');
+    if (agSearch) agSearch.value = '';
+    const agSug = document.getElementById('ag-cliente-suggestions');
+    if (agSug) {
+        agSug.innerHTML = '';
+        agSug.classList.add('hidden');
+    }
+    pendingAgendaClientId = null;
+
+    document.getElementById('form-cad-evolucao')?.reset();
+    document.getElementById('evo-feedback')?.classList.add('hidden');
+    const evoSearch = document.getElementById('evo-patient-search');
+    if (evoSearch) evoSearch.value = '';
+    const evoSug = document.getElementById('evo-patient-suggestions');
+    if (evoSug) {
+        evoSug.innerHTML = '';
+        evoSug.classList.add('hidden');
+    }
+    renderStandardPatientSummaryCard('evo-selected-patient-card', null);
+    currentEvolutionClientId = null;
+
+    const listaEvo = document.getElementById('lista-evolucoes');
+    if (listaEvo) {
+        listaEvo.innerHTML = 'Selecione ou busque um paciente acima para visualizar o histórico.';
+    }
+
+    document.getElementById('fin-feedback')?.classList.add('hidden');
+    const finListSearch = document.getElementById('fin-list-search');
+    if (finListSearch) finListSearch.value = '';
+    const finListSug = document.getElementById('fin-list-suggestions');
+    if (finListSug) {
+        finListSug.innerHTML = '';
+        finListSug.classList.add('hidden');
+    }
+    const finFilterStatus = document.getElementById('fin-filter-status');
+    if (finFilterStatus) finFilterStatus.value = 'pendente';
+
+    document.getElementById('form-plano-unificado')?.reset();
+    document.getElementById('unif-feedback')?.classList.add('hidden');
+    const unifClientId = document.getElementById('unif-client-id');
+    if (unifClientId) unifClientId.value = '';
+    const unifSearch = document.getElementById('unif-cliente-search');
+    if (unifSearch) unifSearch.value = '';
+    const unifSug = document.getElementById('unif-cliente-suggestions');
+    if (unifSug) {
+        unifSug.innerHTML = '';
+        unifSug.classList.add('hidden');
+    }
+    renderStandardPatientSummaryCard('unif-patient-summary-card', null);
+    document.getElementById('unif-batch-fields')?.classList.add('hidden');
+}
