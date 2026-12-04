@@ -2,7 +2,6 @@
    1. NAVEGAÇÃO ENTRE PÁGINAS DO SITE PÚBLICO
    ========================================================================== */
 
-// Alterna entre as seções públicas (currículo, blog/posts e contato) e atualiza o botão ativo
 function switchPage(pageId) {
     const sections = document.querySelectorAll('.page-section');
     sections.forEach(sec => sec.classList.add('hidden'));
@@ -12,12 +11,10 @@ function switchPage(pageId) {
         target.classList.remove('hidden');
     }
 
-    // Carrega os posts públicos ao abrir a aba de conteúdos
     if (pageId === 'blog' && typeof loadPublicPosts === 'function') {
         loadPublicPosts();
     }
 
-    // Reseta o estilo de todos os botões de navegação antes de destacar o selecionado
     const navButtons = document.querySelectorAll('.nav-btn');
     navButtons.forEach(btn => {
         btn.classList.remove('bg-oliveSageBtn', 'text-white', 'shadow-sm', 'border-oliveSageBtn');
@@ -38,7 +35,6 @@ function switchPage(pageId) {
    2. FORMULÁRIO DE CONTATO E MÁSCARA DE TELEFONE
    ========================================================================== */
 
-// Formata números de telefone brasileiros (fixo ou celular com DDD) enquanto o usuário digita
 function formatBrazilPhone(value) {
     const digits = (value || '').replace(/\D/g, '').slice(0, 11);
     if (!digits) return '';
@@ -48,7 +44,6 @@ function formatBrazilPhone(value) {
     return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
 }
 
-// Configura máscara do telefone e contador de caracteres da mensagem no formulário de contato
 document.addEventListener('DOMContentLoaded', () => {
     const phoneInput = document.getElementById('contact-phone');
     const messageInput = document.getElementById('contact-message');
@@ -69,7 +64,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// Valida e envia os dados do formulário de contato via FormSubmit AJAX
 async function submitContactForm(event) {
     event.preventDefault();
     const btn = document.getElementById('contact-submit-btn');
@@ -139,17 +133,14 @@ async function submitContactForm(event) {
    3. AUTENTICAÇÃO, SESSÃO E TRANSIÇÃO PÚBLICO / SISTEMA (SUPABASE)
    ========================================================================== */
 
-// Cliente Supabase inicializado com URL e chave pública do projeto
 const SUPABASE_URL = 'https://idwtcmdpnolkcnwfrmqp.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_WiIwRGkoNfXJfKOHfSTfwg_kPwbkJLW';
 const supabaseClient = window.supabase
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     : null;
 
-// Declarado no topo da seção para evitar ReferenceError antes da inicialização
 let currentUserProfile = null;
 
-// Abre o modal de login/conta e atualiza o estado da sessão atual
 function openLoginModal() {
     const modal = document.getElementById('login-modal');
     if (!modal) return;
@@ -158,7 +149,6 @@ function openLoginModal() {
     refreshAuthState();
 }
 
-// Fecha o modal de autenticação
 function closeLoginModal() {
     const modal = document.getElementById('login-modal');
     if (!modal) return;
@@ -166,14 +156,12 @@ function closeLoginModal() {
     modal.classList.remove('flex');
 }
 
-// Fecha o modal apenas quando o clique ocorre fora da caixa interna
 function handleModalBackdropClick(event) {
     if (event.target.id === 'login-modal') {
         closeLoginModal();
     }
 }
 
-// Alterna entre as telas internas do modal ('login', 'recovery' e 'account')
 function toggleAuthView(view) {
     ['login', 'recovery', 'account'].forEach((name) => {
         const el = document.getElementById(`auth-view-${name}`);
@@ -181,7 +169,6 @@ function toggleAuthView(view) {
     });
 }
 
-// Consulta a sessão ativa, carrega o perfil em `profiles` e ajusta textos/permissões do modal
 async function refreshAuthState() {
     if (!supabaseClient) return;
     const { data: { session } } = await supabaseClient.auth.getSession();
@@ -204,7 +191,6 @@ async function refreshAuthState() {
 
     currentUserProfile = profile || null;
 
-    // Garante vínculo com a clínica padrão caso `clinica_id` venha vazio no perfil
     if (currentUserProfile && !currentUserProfile.clinica_id) {
         const { data: fallbackClinica } = await supabaseClient
             .from('clinicas')
@@ -237,7 +223,6 @@ async function refreshAuthState() {
     toggleAuthView('account');
 }
 
-// Abre o painel interno quando o botão de acesso ao painel é clicado
 async function handleAccessPanelClick() {
     if (!currentUserProfile && supabaseClient) {
         await refreshAuthState();
@@ -245,12 +230,10 @@ async function handleAccessPanelClick() {
     await openSystemPanel();
 }
 
-// Compatibilidade com o clique do botão "Abrir Painel do Sistema" no index.html
 async function enterSystemDashboard() {
     await handleAccessPanelClick();
 }
 
-// Mostra ou esconde elementos visuais exclusivos da vitrine pública (cabeçalho e marca d'água)
 function setPublicChromeVisible(isVisible) {
     document.querySelectorAll('.public-site-chrome').forEach((el) => {
         el.classList.toggle('hidden', !isVisible);
@@ -262,7 +245,6 @@ function setPublicChromeVisible(isVisible) {
     }
 }
 
-// Esconde as páginas públicas, exibe a área interna do sistema e abre o dashboard
 async function openSystemPanel() {
     closeLoginModal();
     setPublicChromeVisible(false);
@@ -291,7 +273,6 @@ async function openSystemPanel() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// Encerra a sessão no Supabase e recarrega a página para voltar limpo à área pública
 async function handleSystemLogout() {
     try {
         if (supabaseClient?.auth) {
@@ -306,7 +287,6 @@ async function handleSystemLogout() {
     window.location.reload();
 }
 
-// Autentica o usuário com e-mail e senha no Supabase Auth
 async function handleSupabaseLogin(event) {
     event.preventDefault();
     if (!supabaseClient) return;
@@ -336,7 +316,6 @@ async function handleSupabaseLogin(event) {
     await refreshAuthState();
 }
 
-// Invoca a Edge Function `master-reset-password` para redefinir senha de outro usuário (apenas Master)
 async function handleMasterPasswordReset(event) {
     event.preventDefault();
     if (!supabaseClient) return;
@@ -368,7 +347,6 @@ async function handleMasterPasswordReset(event) {
     feedback.classList.remove('hidden');
 }
 
-// Faz logout simples a partir do modal de conta
 async function handleSupabaseLogout() {
     if (!supabaseClient) return;
     await supabaseClient.auth.signOut();
@@ -380,7 +358,6 @@ async function handleSupabaseLogout() {
    4. INICIALIZAÇÃO GLOBAL DA APLICAÇÃO
    ========================================================================== */
 
-// Preenche o ano no rodapé, verifica sessão ativa e carrega os posts públicos
 document.addEventListener('DOMContentLoaded', () => {
     const yearEl = document.getElementById('current-year');
     if (yearEl) yearEl.textContent = new Date().getFullYear();
@@ -395,7 +372,6 @@ document.addEventListener('DOMContentLoaded', () => {
    5. DASHBOARD INTERNO, PERMISSÕES E NAVEGAÇÃO DE SUBTELAS
    ========================================================================== */
 
-// Sai da área interna para a página pública de currículo
 function exitSystemToPublicSite() {
     document.getElementById('app-system-section')?.classList.add('hidden');
     if (typeof switchPage === 'function') {
@@ -405,7 +381,6 @@ function exitSystemToPublicSite() {
     }
 }
 
-// Alterna entre as subtelas internas do sistema e carrega os dados da respectiva tela
 function switchSystemTab(tabName) {
     ['dashboard', 'posts', 'cadastros', 'agenda', 'evolucao', 'financeiro', 'placeholder'].forEach((view) => {
         document.getElementById(`sys-view-${view}`)?.classList.add('hidden');
@@ -441,7 +416,6 @@ function switchSystemTab(tabName) {
     }
 }
 
-// Monta o cabeçalho do painel e os atalhos de módulos conforme o perfil do usuário
 async function renderDashboardForRole() {
     if (!currentUserProfile || !supabaseClient) return;
 
@@ -520,26 +494,28 @@ async function renderDashboardForRole() {
     }
 }
 
-// Carrega os cartões de resumo do cliente (dados pessoais, plano/sessões e próximo pagamento)
 async function loadClientSummary() {
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (!session) return;
 
     const { data: client } = await supabaseClient
         .from('clients')
-        .select('id, nome, telefone, email, endereco, sessoes_restantes, creditos_reposicao, plans(nome, modalidade)')
+        .select('id, nome, telefone, email, endereco, sessoes_pilates, sessoes_homecare, sessoes_clinica, plans(nome, modalidade)')
         .eq('profile_id', session.user.id)
         .single();
 
     if (!client) return;
+
+    const b = getClientAllBalances(client);
+    const totalSessoes = getClientTotalSessions(client);
 
     document.getElementById('cli-dash-nome').textContent = client.nome;
     document.getElementById('cli-dash-contato').textContent = `${client.telefone || ''} • ${client.email}`;
     document.getElementById('cli-dash-endereco').textContent = client.endereco || 'Endereço não informado';
 
     document.getElementById('cli-dash-plano').textContent = client.plans?.nome || 'Plano avulso / não vinculado';
-    document.getElementById('cli-dash-sessoes').textContent = `Sessões restantes: ${client.sessoes_restantes}`;
-    document.getElementById('cli-dash-reposicao').textContent = `Créditos de reposição: ${client.creditos_reposicao}`;
+    document.getElementById('cli-dash-sessoes').textContent = `Saldo disponível para agendar: ${totalSessoes} sessão(ões)`;
+    document.getElementById('cli-dash-reposicao').textContent = `Pilates: ${b.pilates} • Homecare: ${b.homecare} • Clínico: ${b.clinica}`;
 
     const { data: nextPay } = await supabaseClient
         .from('payments')
@@ -558,8 +534,116 @@ async function loadClientSummary() {
     }
 }
 
+
 /* ==========================================================================
-   6. MÓDULO DE CADASTROS (CLIENTES, TERAPEUTAS E PLANOS)
+   6. MOTOR DE MODALIDADES E SALDOS (ÚNICO SALDO DISPONÍVEL POR MODALIDADE)
+   ========================================================================== */
+
+const MODALITIES = ['pilates', 'homecare', 'clinica'];
+
+function normalizeModality(mod) {
+    const m = String(mod || '').trim().toLowerCase();
+    if (m === 'clinico' || m === 'clinica' || m === 'atendimento clinico' || m === 'atendimento clínico') {
+        return 'clinica';
+    }
+    if (m === 'homecare' || m === 'home care') {
+        return 'homecare';
+    }
+    if (m === 'pilates') {
+        return 'pilates';
+    }
+    return 'pilates';
+}
+
+function getModalityLabel(mod) {
+    const m = normalizeModality(mod);
+    if (m === 'homecare') return 'Homecare';
+    if (m === 'clinica') return 'Atendimento Clínico';
+    return 'Pilates';
+}
+
+// Saldo único disponível por modalidade (inclui sessões contratadas e remarcações aprovadas sem duplicar)
+function getClientModalityBalance(client, mod) {
+    const m = normalizeModality(mod);
+    if (!client) return 0;
+    return Math.max(0, Number(client[`sessoes_${m}`] ?? 0));
+}
+
+function getClientAllBalances(client) {
+    return {
+        pilates: getClientModalityBalance(client, 'pilates'),
+        homecare: getClientModalityBalance(client, 'homecare'),
+        clinica: getClientModalityBalance(client, 'clinica')
+    };
+}
+
+function getClientTotalSessions(client) {
+    const b = getClientAllBalances(client);
+    return b.pilates + b.homecare + b.clinica;
+}
+
+// Card padrão unificado do paciente para Agenda, Prontuário e Financeiro
+function renderStandardPatientSummaryCard(containerId, client, options = {}) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+
+    if (!client) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+    }
+
+    const isAtivo = client.ativo !== false;
+    const b = getClientAllBalances(client);
+    const activeMod = options.activeModality ? normalizeModality(options.activeModality) : null;
+    const scheduledCount = Number(options.scheduledCount ?? 0);
+    const extraNote = options.extraNote || '';
+
+    const cardBoxClass = (modKey) => {
+        const isHighlighted = activeMod === modKey;
+        return isHighlighted
+            ? 'p-2.5 rounded-xl bg-olive/15 border border-olive/50'
+            : 'p-2.5 rounded-xl bg-paper/90 border border-borderWarm';
+    };
+
+    el.className = 'p-4 rounded-2xl bg-cardLight/90 border border-borderWarm space-y-3';
+    el.classList.remove('hidden');
+
+    el.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <p class="font-bold text-oliveDark text-sm">${client.nome}</p>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtivo ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-inkMuted'}">
+                    ${isAtivo ? 'Ativo' : 'Inativo'}
+                </span>
+                ${client.cpf ? `<span class="text-xs text-inkMuted">CPF: ${client.cpf}</span>` : ''}
+                ${client.plans?.nome ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-paper border border-borderWarm text-oliveDark">Plano: ${client.plans.nome}</span>` : ''}
+            </div>
+            ${activeMod ? `<span class="text-[11px] font-semibold text-olive">Agendados (${getModalityLabel(activeMod)}): <strong>${scheduledCount}</strong></span>` : ''}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="${cardBoxClass('pilates')}">
+                <span class="text-inkMuted block text-[11px]">Pilates (Saldo disponível)</span>
+                <strong class="text-sm text-oliveDark">${b.pilates} sessão(ões)</strong>
+            </div>
+            <div class="${cardBoxClass('homecare')}">
+                <span class="text-inkMuted block text-[11px]">Homecare (Saldo disponível)</span>
+                <strong class="text-sm text-oliveDark">${b.homecare} sessão(ões)</strong>
+            </div>
+            <div class="${cardBoxClass('clinica')}">
+                <span class="text-inkMuted block text-[11px]">Atendimento Clínico (Saldo disponível)</span>
+                <strong class="text-sm text-oliveDark">${b.clinica} sessão(ões)</strong>
+            </div>
+        </div>
+
+        ${extraNote ? `<p class="text-xs text-inkMuted">${extraNote}</p>` : ''}
+    `;
+}
+
+
+/* ==========================================================================
+   7. MÓDULO DE CADASTROS (CLIENTES, TERAPEUTAS E PLANOS)
    ========================================================================== */
 
 let cachedClientes = [];
@@ -573,63 +657,6 @@ let editingTherapistId = null;
 
 let activeClienteSummaryFilter = null;
 let activeTerapeutaSummaryFilter = null;
-
-const MODALITIES = ['pilates', 'homecare', 'clinica'];
-
-function normalizeModality(mod) {
-    const m = String(mod || 'pilates').toLowerCase();
-    return MODALITIES.includes(m) ? m : 'pilates';
-}
-
-function getModalityLabel(mod) {
-    const m = normalizeModality(mod);
-    if (m === 'homecare') return 'Homecare';
-    if (m === 'clinica') return 'Atendimento Clínico';
-    return 'Pilates';
-}
-
-function getClientModalityBalance(client, mod) {
-    const m = normalizeModality(mod);
-    if (!client) return { sessoes: 0, reposicoes: 0 };
-
-    const sessCol = `sessoes_${m}`;
-    const repCol = `reposicoes_${m}`;
-    const hasSpecific = client[sessCol] !== undefined || client[repCol] !== undefined;
-
-    if (hasSpecific) {
-        return {
-            sessoes: Number(client[sessCol] ?? 0),
-            reposicoes: Number(client[repCol] ?? 0)
-        };
-    }
-
-    const planMod = normalizeModality(client.plans?.modalidade);
-    if (planMod === m) {
-        return {
-            sessoes: Number(client.sessoes_restantes ?? 0),
-            reposicoes: Number(client.creditos_reposicao ?? 0)
-        };
-    }
-    return { sessoes: 0, reposicoes: 0 };
-}
-
-function getClientAllBalances(client) {
-    return {
-        pilates: getClientModalityBalance(client, 'pilates'),
-        homecare: getClientModalityBalance(client, 'homecare'),
-        clinica: getClientModalityBalance(client, 'clinica')
-    };
-}
-
-function getClientTotalSessions(client) {
-    const b = getClientAllBalances(client);
-    return b.pilates.sessoes + b.homecare.sessoes + b.clinica.sessoes;
-}
-
-function getClientTotalReposicoes(client) {
-    const b = getClientAllBalances(client);
-    return b.pilates.reposicoes + b.homecare.reposicoes + b.clinica.reposicoes;
-}
 
 function highlightSummaryCard(prefix, keys, activeKey) {
     keys.forEach((key) => {
@@ -658,7 +685,6 @@ function onlyDigits(val) {
     return (val || '').replace(/\D/g, '');
 }
 
-// Helper padrão de sugestões de pacientes (mesmo visual da Evolução)
 function renderPatientSuggestionRows(patients, onSelectCallBuilder) {
     return patients.slice(0, 8).map((c) => {
         const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
@@ -721,11 +747,7 @@ function renderClientEditBalancesBox(clientObj, isZeroedPending) {
 
     box.classList.remove('hidden');
     const b = isZeroedPending
-        ? {
-            pilates: { sessoes: 0, reposicoes: 0 },
-            homecare: { sessoes: 0, reposicoes: 0 },
-            clinica: { sessoes: 0, reposicoes: 0 }
-        }
+        ? { pilates: 0, homecare: 0, clinica: 0 }
         : getClientAllBalances(clientObj);
 
     const planoLabel = isZeroedPending
@@ -737,15 +759,15 @@ function renderClientEditBalancesBox(clientObj, isZeroedPending) {
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div class="p-2.5 rounded-xl bg-cardLight border border-borderWarm">
                 <p class="font-bold text-oliveDark">Pilates</p>
-                <p>Sessões: <strong>${b.pilates.sessoes}</strong> • Remarcações: <strong>${b.pilates.reposicoes}</strong></p>
+                <p>Saldo disponível: <strong>${b.pilates}</strong> sessão(ões)</p>
             </div>
             <div class="p-2.5 rounded-xl bg-cardLight border border-borderWarm">
                 <p class="font-bold text-oliveDark">Homecare</p>
-                <p>Sessões: <strong>${b.homecare.sessoes}</strong> • Remarcações: <strong>${b.homecare.reposicoes}</strong></p>
+                <p>Saldo disponível: <strong>${b.homecare}</strong> sessão(ões)</p>
             </div>
             <div class="p-2.5 rounded-xl bg-cardLight border border-borderWarm">
                 <p class="font-bold text-oliveDark">Atendimento Clínico</p>
-                <p>Sessões: <strong>${b.clinica.sessoes}</strong> • Remarcações: <strong>${b.clinica.reposicoes}</strong></p>
+                <p>Saldo disponível: <strong>${b.clinica}</strong> sessão(ões)</p>
             </div>
         </div>
         ${isZeroedPending ? '<p class="mt-2 text-olive font-semibold">Saldos zerados na tela. Clique em "Atualizar Cliente" para confirmar no banco.</p>' : ''}
@@ -943,13 +965,13 @@ function filterClientesList() {
 
                     <div class="flex flex-wrap gap-2 pt-0.5 text-[11px]">
                         <span class="px-2.5 py-1 rounded-xl bg-paper border border-borderWarm text-oliveDark">
-                            <strong>Pilates:</strong> ${b.pilates.sessoes} sess. • ${b.pilates.reposicoes} remarc.
+                            <strong>Pilates:</strong> ${b.pilates} sess. disp.
                         </span>
                         <span class="px-2.5 py-1 rounded-xl bg-paper border border-borderWarm text-oliveDark">
-                            <strong>Homecare:</strong> ${b.homecare.sessoes} sess. • ${b.homecare.reposicoes} remarc.
+                            <strong>Homecare:</strong> ${b.homecare} sess. disp.
                         </span>
                         <span class="px-2.5 py-1 rounded-xl bg-paper border border-borderWarm text-oliveDark">
-                            <strong>Clínico:</strong> ${b.clinica.sessoes} sess. • ${b.clinica.reposicoes} remarc.
+                            <strong>Clínico:</strong> ${b.clinica} sess. disp.
                         </span>
                     </div>
                 </div>
@@ -1049,7 +1071,7 @@ async function loadCadastrosData() {
             : cachedPlanos.map((p) => `
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
                     <div>
-                        <span class="text-[11px] font-bold uppercase text-olive">${p.modalidade} • ${p.periodicidade}</span>
+                        <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(p.modalidade)} • ${p.periodicidade}</span>
                         <p class="font-bold text-oliveDark">${p.nome}</p>
                         <p class="text-xs text-inkMuted">${p.qtd_sessoes} sessões • R$ ${Number(p.valor).toFixed(2).replace('.', ',')}</p>
                     </div>
@@ -1109,7 +1131,7 @@ async function handleSavePlan(event) {
     const { error } = await supabaseClient.from('plans').insert({
         clinica_id: currentUserProfile.clinica_id,
         nome: document.getElementById('pla-nome').value.trim(),
-        modalidade: document.getElementById('pla-modalidade').value,
+        modalidade: normalizeModality(document.getElementById('pla-modalidade').value),
         qtd_sessoes: Number(document.getElementById('pla-sessoes').value) || 1,
         valor: Number(document.getElementById('pla-valor').value) || 0,
         periodicidade: document.getElementById('pla-periodicidade').value
@@ -1204,6 +1226,8 @@ async function handleSaveClient(event) {
         payload.reposicoes_homecare = 0;
         payload.sessoes_clinica = 0;
         payload.reposicoes_clinica = 0;
+        payload.sessoes_restantes = 0;
+        payload.creditos_reposicao = 0;
     } else if (pendingZeroClientData) {
         payload.plano_id = null;
         payload.sessoes_pilates = 0;
@@ -1250,11 +1274,11 @@ async function deleteCadastroItem(table, id) {
     loadCadastrosData();
 }
 
+
 /* ==========================================================================
-   7. GESTÃO DE POSTS E CONTEÚDOS (VITRINE PÚBLICA E VALIDADE DE 90 DIAS)
+   8. GESTÃO DE POSTS E CONTEÚDOS (VITRINE PÚBLICA E VALIDADE DE 90 DIAS)
    ========================================================================== */
 
-// Valida e publica um novo link de rede social na tabela `posts`
 async function handleCreatePost(event) {
     event.preventDefault();
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
@@ -1301,7 +1325,6 @@ async function handleCreatePost(event) {
     feedback.classList.remove('hidden');
 }
 
-// Lista no painel administrativo os posts ativos e quantos dias restam para expirar
 async function loadAdminPosts() {
     const listEl = document.getElementById('admin-posts-list');
     if (!listEl || !supabaseClient) return;
@@ -1352,7 +1375,6 @@ async function loadAdminPosts() {
     }).join('');
 }
 
-// Exclui um post pelo ID e atualiza tanto a área administrativa quanto a vitrine pública
 async function deletePost(postId) {
     if (!supabaseClient) return;
     await supabaseClient.from('posts').delete().eq('id', postId);
@@ -1360,7 +1382,6 @@ async function deletePost(postId) {
     loadPublicPosts();
 }
 
-// Converte URLs comuns de LinkedIn, Instagram ou Facebook em URL de incorporação (`iframe`), quando possível
 function buildSocialEmbedUrl(rede, rawUrl) {
     try {
         const cleanUrl = rawUrl.split('?')[0].replace(/\/+$/, '');
@@ -1393,7 +1414,6 @@ function buildSocialEmbedUrl(rede, rawUrl) {
     return null;
 }
 
-// Renderiza na página pública de conteúdos os posts ativos (ainda dentro do prazo de 90 dias)
 async function loadPublicPosts() {
     const container = document.getElementById('blog-posts-container');
     if (!container || !supabaseClient) return;
@@ -1474,12 +1494,60 @@ async function loadPublicPosts() {
     }).join('');
 }
 
+
 /* ==========================================================================
-   8. MÓDULO DE AGENDA, REMARCAÇÃO EM BLOCO E CONTROLE DE SESSÕES / REPOSIÇÕES
+   9. MÓDULO DE AGENDA, REMARCAÇÃO EM BLOCO E CONTROLE DE SESSÕES
    ========================================================================== */
 
 let agendaStatusCache = {};
 let agendaClientesCache = [];
+let agendaScheduledByClientModCache = {};
+
+function goToAgendaForClient(clientId) {
+    if (!clientId) return;
+    pendingAgendaClientId = clientId;
+    switchSystemTab('agenda');
+}
+
+function getAgendaSelectedModality() {
+    const modSelect = document.getElementById('ag-modalidade')?.value;
+    if (modSelect) return normalizeModality(modSelect);
+    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
+    if (filtroMod && filtroMod !== 'todas') return normalizeModality(filtroMod);
+    return 'pilates';
+}
+
+function updateAgendaSelectedPatientCard() {
+    const clientId = document.getElementById('ag-cliente-id')?.value;
+    const mod = getAgendaSelectedModality();
+    const cli = agendaClientesCache.find((c) => c.id === clientId) || null;
+    const scheduledCount = clientId
+        ? (agendaScheduledByClientModCache[`${clientId}::${mod}`] || 0)
+        : 0;
+
+    renderStandardPatientSummaryCard('ag-patient-summary-card', cli, {
+        activeModality: mod,
+        scheduledCount
+    });
+}
+
+function onAgendaClientSelectChange() {
+    const selCli = document.getElementById('ag-cliente-id');
+    const searchInput = document.getElementById('ag-cliente-search');
+    const cli = agendaClientesCache.find((c) => c.id === selCli?.value);
+    if (cli && searchInput && !searchInput.value.trim()) {
+        searchInput.value = cli.nome;
+    }
+    updateAgendaSelectedPatientCard();
+}
+
+function onAgendaModalityChange() {
+    const mod = getAgendaSelectedModality();
+    const loteMod = document.getElementById('ag-lote-modalidade');
+    if (loteMod) loteMod.value = mod;
+    filterAgendaClients();
+    updateAgendaSelectedPatientCard();
+}
 
 function selectAgendaClientSuggestion(clientId) {
     const selCli = document.getElementById('ag-cliente-id');
@@ -1493,14 +1561,7 @@ function selectAgendaClientSuggestion(clientId) {
         sugBox.innerHTML = '';
         sugBox.classList.add('hidden');
     }
-}
-
-function getAgendaSelectedModality() {
-    const modSelect = document.getElementById('ag-modalidade')?.value;
-    if (modSelect) return normalizeModality(modSelect);
-    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
-    if (filtroMod && filtroMod !== 'todas') return normalizeModality(filtroMod);
-    return 'pilates';
+    updateAgendaSelectedPatientCard();
 }
 
 function filterAgendaClients() {
@@ -1524,9 +1585,9 @@ function filterAgendaClients() {
 
     selCli.innerHTML = '<option value="">Selecione um cliente...</option>' +
         filtered.map((c) => {
-            const bal = getClientModalityBalance(c, mod);
+            const saldoMod = getClientModalityBalance(c, mod);
             const cpfLabel = c.cpf ? ` • CPF ${c.cpf}` : '';
-            return `<option value="${c.id}">${c.nome}${cpfLabel} (${modLabel}: ${bal.sessoes} sess. • ${bal.reposicoes} remarc.)</option>`;
+            return `<option value="${c.id}">${c.nome}${cpfLabel} (${modLabel}: ${saldoMod} sess. disp.)</option>`;
         }).join('');
 
     if (sugBox) {
@@ -1542,12 +1603,19 @@ function filterAgendaClients() {
         }
     }
 
-    if (rawQuery && filtered.length > 0 && !pendingAgendaClientId) {
-        selCli.value = filtered[0].id;
-    } else if (prevValue) {
-        selCli.value = prevValue;
+    if (pendingAgendaClientId) {
+        selCli.value = pendingAgendaClientId;
+        const cli = agendaClientesCache.find((c) => c.id === pendingAgendaClientId);
+        const searchInput = document.getElementById('ag-cliente-search');
+        if (cli && searchInput) searchInput.value = cli.nome;
         pendingAgendaClientId = null;
+    } else if (prevValue && filtered.some((c) => c.id === prevValue)) {
+        selCli.value = prevValue;
+    } else if (rawQuery && filtered.length > 0) {
+        selCli.value = filtered[0].id;
     }
+
+    updateAgendaSelectedPatientCard();
 }
 
 async function loadAgendaData() {
@@ -1558,7 +1626,7 @@ async function loadAgendaData() {
     const [{ data: clientes }, { data: terapeutas }, { data: allScheduled }] = await Promise.all([
         supabaseClient
             .from('clients')
-            .select('*, plans(modalidade)')
+            .select('*, plans(nome, modalidade)')
             .eq('clinica_id', cid)
             .order('nome'),
         supabaseClient
@@ -1574,6 +1642,16 @@ async function loadAgendaData() {
     ]);
 
     agendaClientesCache = (clientes || []).filter((c) => c.ativo !== false);
+
+    const agendadosPorClienteMod = {};
+    (allScheduled || []).forEach((ap) => {
+        if (!ap.client_id) return;
+        const m = normalizeModality(ap.modalidade);
+        const key = `${ap.client_id}::${m}`;
+        agendadosPorClienteMod[key] = (agendadosPorClienteMod[key] || 0) + 1;
+    });
+    agendaScheduledByClientModCache = agendadosPorClienteMod;
+
     filterAgendaClients();
 
     const selTer = document.getElementById('ag-terapeuta-id');
@@ -1595,17 +1673,9 @@ async function loadAgendaData() {
     const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
     const modAtiva = (filtroMod && filtroMod !== 'todas') ? normalizeModality(filtroMod) : null;
 
-    const agendadosPorClienteMod = {};
-    (allScheduled || []).forEach((ap) => {
-        if (!ap.client_id) return;
-        const m = normalizeModality(ap.modalidade);
-        const key = `${ap.client_id}::${m}`;
-        agendadosPorClienteMod[key] = (agendadosPorClienteMod[key] || 0) + 1;
-    });
-
     let query = supabaseClient
         .from('appointments')
-        .select('*, clients(*, plans(modalidade)), therapists(nome)')
+        .select('*, clients(*, plans(nome, modalidade)), therapists(nome)')
         .eq('clinica_id', cid)
         .eq('status', 'agendado')
         .order('data_hora', { ascending: true });
@@ -1643,9 +1713,8 @@ async function loadAgendaData() {
             timeStyle: 'short'
         });
         const mod = normalizeModality(item.modalidade);
-        const bal = getClientModalityBalance(item.clients, mod);
+        const saldoDisp = getClientModalityBalance(item.clients, mod);
         const agendadosMod = agendadosPorClienteMod[`${item.client_id}::${mod}`] || 0;
-        const livreAgendar = Math.max(0, (bal.sessoes + bal.reposicoes) - agendadosMod);
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
@@ -1653,7 +1722,7 @@ async function loadAgendaData() {
                     <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
                     <p class="font-bold text-oliveDark">${dt} — ${item.clients?.nome || 'Cliente'}</p>
                     <p class="text-xs text-inkMuted">
-                        Terapeuta: ${item.therapists?.nome || 'A definir'} • ${getModalityLabel(mod)}: ${bal.sessoes} sessões / ${bal.reposicoes} remarcações • Agendados: ${agendadosMod} • Disponível p/ agendar: ${livreAgendar}
+                        Terapeuta: ${item.therapists?.nome || 'A definir'} • ${getModalityLabel(mod)} saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
                         ${item.observacoes ? ' • ' + item.observacoes : ''}
                     </p>
                 </div>
@@ -1669,6 +1738,10 @@ async function loadAgendaData() {
     }).join('');
 }
 
+// Regra limpa de saldo por modalidade (sem duplicar créditos):
+// - Agendar ou criar em bloco consome 1 sessão do saldo disponível da modalidade.
+// - "remarcado" devolve 1 sessão ao saldo disponível para o paciente remarcar depois (e some da lista de 'agendado').
+// - "falta_sem_aviso" não devolve sessão (se era 'remarcado' antes, remove o crédito devolvido).
 async function adjustClientSessionBalance(clientId, oldStatus, newStatus, modalidade = 'pilates') {
     if (!clientId || oldStatus === newStatus) return;
     const mod = normalizeModality(modalidade);
@@ -1685,28 +1758,19 @@ async function adjustClientSessionBalance(clientId, oldStatus, newStatus, modali
         return;
     }
 
-    const bal = getClientModalityBalance(client, mod);
-    let sessoes = bal.sessoes;
-    let reposicoes = bal.reposicoes;
+    let saldo = getClientModalityBalance(client, mod);
 
-    if (oldStatus === 'remarcado' && newStatus === 'agendado') {
-        reposicoes = Math.max(0, reposicoes - 1);
-        sessoes = Math.max(0, sessoes - 1);
-    } else if (newStatus === 'remarcado') {
-        sessoes += 1;
-        reposicoes += 1;
-    } else if (newStatus === 'falta_sem_aviso') {
-        sessoes = Math.max(0, sessoes - 1);
+    if (newStatus === 'remarcado') {
+        if (oldStatus === 'agendado' || oldStatus === 'falta_sem_aviso') {
+            saldo += 1;
+        }
+    } else if (oldStatus === 'remarcado' && (newStatus === 'agendado' || newStatus === 'falta_sem_aviso')) {
+        saldo = Math.max(0, saldo - 1);
     }
-
-    const updatePayload = {
-        [`sessoes_${mod}`]: sessoes,
-        [`reposicoes_${mod}`]: reposicoes
-    };
 
     const { error: errUpdate } = await supabaseClient
         .from('clients')
-        .update(updatePayload)
+        .update({ [`sessoes_${mod}`]: saldo })
         .eq('id', clientId);
 
     if (errUpdate) {
@@ -1719,26 +1783,13 @@ async function getClientSchedulableCapacity(clientId, modalidade = null) {
     if (!supabaseClient || !clientId) return 0;
     const mod = normalizeModality(modalidade);
 
-    const [{ data: client }, { data: activeApps }] = await Promise.all([
-        supabaseClient
-            .from('clients')
-            .select('*, plans(modalidade)')
-            .eq('id', clientId)
-            .single(),
-        supabaseClient
-            .from('appointments')
-            .select('id, status, modalidade')
-            .eq('client_id', clientId)
-            .eq('status', 'agendado')
-    ]);
+    const { data: client } = await supabaseClient
+        .from('clients')
+        .select('sessoes_pilates, sessoes_homecare, sessoes_clinica')
+        .eq('id', clientId)
+        .single();
 
-    const bal = getClientModalityBalance(client, mod);
-    const saldoTotal = bal.sessoes + bal.reposicoes;
-    const jaAgendadosMod = (activeApps || []).filter(
-        (ap) => normalizeModality(ap.modalidade) === mod
-    ).length;
-
-    return Math.max(0, saldoTotal - jaAgendadosMod);
+    return getClientModalityBalance(client, mod);
 }
 
 async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pilates') {
@@ -1747,30 +1798,21 @@ async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pil
 
     const { data: client, error } = await supabaseClient
         .from('clients')
-        .select('*, plans(modalidade)')
+        .select('sessoes_pilates, sessoes_homecare, sessoes_clinica')
         .eq('id', clientId)
         .single();
 
     if (error || !client) return;
 
-    const bal = getClientModalityBalance(client, mod);
-    let sessoes = bal.sessoes;
-    let reposicoes = bal.reposicoes;
-
-    if (sessoes > 0) {
-        sessoes -= 1;
-    } else if (reposicoes > 0) {
-        reposicoes -= 1;
-    }
+    const saldoAtual = getClientModalityBalance(client, mod);
+    const novoSaldo = Math.max(0, saldoAtual - 1);
 
     await supabaseClient
         .from('clients')
-        .update({
-            [`sessoes_${mod}`]: sessoes,
-            [`reposicoes_${mod}`]: reposicoes
-        })
+        .update({ [`sessoes_${mod}`]: novoSaldo })
         .eq('id', clientId);
 }
+
 async function scheduleBatchForClient({
     clientId,
     therapistId,
@@ -1798,7 +1840,7 @@ async function scheduleBatchForClient({
     if (vagasDisponiveis <= 0) {
         return {
             ok: false,
-            message: `Bloqueado: o paciente não possui sessões disponíveis para ${getModalityLabel(mod)}.`
+            message: `Bloqueado: o paciente não possui saldo disponível para ${getModalityLabel(mod)}.`
         };
     }
 
@@ -1886,6 +1928,7 @@ async function scheduleBatchForClient({
     await loadAgendaData();
     return { ok: true, message: msg };
 }
+
 async function handleAgendaBatchSchedule(event) {
     if (event) event.preventDefault();
     const feedback = document.getElementById('ag-lote-feedback') || document.getElementById('ag-feedback');
@@ -1921,6 +1964,7 @@ async function handleAgendaBatchSchedule(event) {
 
     if (result.ok) {
         document.getElementById('form-agenda-lote')?.reset();
+        updateAgendaSelectedPatientCard();
     }
 }
 
@@ -1947,6 +1991,18 @@ async function handleSaveAppointment(event) {
         return;
     }
 
+    if (status === 'agendado' || status === 'falta_sem_aviso') {
+        const disponivel = await getClientSchedulableCapacity(clientId, modalidade);
+        if (disponivel <= 0) {
+            if (feedback) {
+                feedback.textContent = `Saldo insuficiente para ${getModalityLabel(modalidade)}.`;
+                feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+                feedback.classList.remove('hidden');
+            }
+            return;
+        }
+    }
+
     const { error } = await supabaseClient.from('appointments').insert({
         clinica_id: currentUserProfile.clinica_id,
         client_id: clientId,
@@ -1968,10 +2024,10 @@ async function handleSaveAppointment(event) {
         return;
     }
 
-    if (status === 'agendado') {
+    if (status === 'agendado' || status === 'falta_sem_aviso') {
         await consumeSessionOrReplacementOnSchedule(clientId, modalidade);
-    } else if (status === 'falta_sem_aviso') {
-        await adjustClientSessionBalance(clientId, 'agendado', 'falta_sem_aviso', modalidade);
+    } else if (status === 'remarcado') {
+        await adjustClientSessionBalance(clientId, 'agendado', 'remarcado', modalidade);
     }
 
     document.getElementById('form-cad-agenda').reset();
@@ -2022,9 +2078,8 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
 }
 
 
-
 /* ==========================================================================
-   9. MÓDULO DE PRONTUÁRIO / ATENDIMENTO & EVOLUÇÃO CLÍNICA
+   10. MÓDULO DE PRONTUÁRIO / ATENDIMENTO & EVOLUÇÃO CLÍNICA
    ========================================================================== */
 
 let evolutionPatientsCache = [];
@@ -2086,7 +2141,7 @@ async function loadEvolutionData() {
     const [{ data: clientes }, { data: terapeutas }] = await Promise.all([
         supabaseClient
             .from('clients')
-            .select('id, nome, cpf, ativo, observacoes_clinicas')
+            .select('*, plans(nome, modalidade)')
             .eq('clinica_id', cid)
             .neq('ativo', false)
             .order('nome'),
@@ -2113,7 +2168,7 @@ async function loadEvolutionData() {
             await selectEvolutionPatient(currentEvolutionClientId);
         } else {
             currentEvolutionClientId = null;
-            document.getElementById('evo-selected-patient-card')?.classList.add('hidden');
+            renderStandardPatientSummaryCard('evo-selected-patient-card', null);
             const listEl = document.getElementById('lista-evolucoes');
             if (listEl) listEl.innerHTML = 'Selecione ou busque um paciente ativo acima para visualizar o histórico.';
         }
@@ -2136,19 +2191,12 @@ async function selectEvolutionPatient(clientId) {
         sugBox.classList.add('hidden');
     }
 
-    const cardEl = document.getElementById('evo-selected-patient-card');
-    if (cardEl && pat) {
-        cardEl.classList.remove('hidden');
-        document.getElementById('evo-pat-nome').textContent = pat.nome;
-        const statusEl = document.getElementById('evo-pat-status');
-        if (statusEl) {
-            statusEl.textContent = 'Ativo';
-            statusEl.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark';
-        }
-        document.getElementById('evo-pat-cpf').textContent = pat.cpf ? `CPF: ${pat.cpf}` : '';
-        document.getElementById('evo-pat-obs').textContent = pat.observacoes_clinicas
-            ? `Observações gerais: ${pat.observacoes_clinicas}`
-            : 'Sem observações gerais cadastradas.';
+    if (pat) {
+        renderStandardPatientSummaryCard('evo-selected-patient-card', pat, {
+            extraNote: pat.observacoes_clinicas
+                ? `Observações gerais: ${pat.observacoes_clinicas}`
+                : 'Sem observações gerais cadastradas.'
+        });
     }
 
     const [{ data: apps }, { data: evolutions, error: errEvo }] = await Promise.all([
@@ -2171,7 +2219,7 @@ async function selectEvolutionPatient(clientId) {
         selApp.innerHTML = '<option value="">Sem vínculo específico</option>' +
             (apps || []).map((a) => {
                 const dt = new Date(a.data_hora).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-                return `<option value="${a.id}">${dt} • ${a.modalidade} (${a.status})</option>`;
+                return `<option value="${a.id}">${dt} • ${getModalityLabel(a.modalidade)} (${a.status})</option>`;
             }).join('');
     }
 
@@ -2269,8 +2317,10 @@ async function deleteEvolutionItem(evolutionId) {
         await selectEvolutionPatient(currentEvolutionClientId);
     }
 }
+
+
 /* ==========================================================================
-   10. MÓDULO FINANCEIRO (`payments`) E FLUXO UNIFICADO DE PLANOS
+   11. MÓDULO FINANCEIRO (`payments`) E FLUXO UNIFICADO DE PLANOS
    ========================================================================== */
 
 let financeiroPatientsCache = [];
@@ -2306,72 +2356,6 @@ function showFinanceiroFeedback(msg, isError = false) {
         ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
         : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
     el.classList.remove('hidden');
-}
-
-function filterFinanceiroPatients() {
-    const sugBox = document.getElementById('fin-cliente-suggestions');
-    const hiddenId = document.getElementById('fin-client-id');
-    if (!sugBox) return;
-
-    if (hiddenId) hiddenId.value = '';
-    const rawQuery = (document.getElementById('fin-cliente-search')?.value || '').trim().toLowerCase();
-    const digitQuery = onlyDigits(rawQuery);
-
-    if (!rawQuery) {
-        sugBox.innerHTML = '';
-        sugBox.classList.add('hidden');
-        return;
-    }
-
-    const matches = financeiroPatientsCache.filter((c) => {
-        const nomeMatch = (c.nome || '').toLowerCase().includes(rawQuery);
-        const cpfMatch = digitQuery.length >= 1 && onlyDigits(c.cpf).includes(digitQuery);
-        return nomeMatch || cpfMatch;
-    });
-
-    if (matches.length === 0) {
-        sugBox.innerHTML = '<div class="px-3.5 py-2.5 text-inkMuted">Nenhum paciente encontrado.</div>';
-        sugBox.classList.remove('hidden');
-        return;
-    }
-
-    sugBox.innerHTML = renderPatientSuggestionRows(matches, (c) => `selectFinanceiroPatient('${c.id}')`);
-    sugBox.classList.remove('hidden');
-}
-
-function selectFinanceiroPatient(clientId) {
-    const pat = financeiroPatientsCache.find((c) => c.id === clientId);
-    const searchInput = document.getElementById('fin-cliente-search');
-    const hiddenId = document.getElementById('fin-client-id');
-    const sugBox = document.getElementById('fin-cliente-suggestions');
-    const planSelect = document.getElementById('fin-plan-id');
-
-    if (hiddenId) hiddenId.value = clientId;
-    if (searchInput && pat) searchInput.value = pat.nome;
-    if (sugBox) {
-        sugBox.innerHTML = '';
-        sugBox.classList.add('hidden');
-    }
-    if (planSelect && pat?.plano_id) {
-        planSelect.value = pat.plano_id;
-        onFinanceiroPlanChange();
-    }
-}
-
-function onFinanceiroPlanChange() {
-    const planId = document.getElementById('fin-plan-id')?.value;
-    if (!planId) return;
-    const plan = financeiroPlansCache.find((p) => p.id === planId);
-    if (!plan) return;
-
-    const descInput = document.getElementById('fin-descricao');
-    const valInput = document.getElementById('fin-valor');
-    if (descInput && !descInput.value.trim()) {
-        descInput.value = `Plano ${plan.nome}`;
-    }
-    if (valInput && plan.valor != null) {
-        valInput.value = Number(plan.valor).toFixed(2);
-    }
 }
 
 function updateFinanceiroSummary(payments) {
@@ -2511,7 +2495,7 @@ async function loadFinanceiroData() {
     const [{ data: clientes }, { data: planos }, { data: terapeutas }, { data: pagamentos, error: errPay }] = await Promise.all([
         supabaseClient
             .from('clients')
-            .select('*, plans(modalidade)')
+            .select('*, plans(nome, modalidade)')
             .eq('clinica_id', cid)
             .order('nome'),
         supabaseClient
@@ -2533,12 +2517,6 @@ async function loadFinanceiroData() {
 
     financeiroPatientsCache = clientes || [];
     financeiroPlansCache = (planos || []).filter((p) => p.ativo !== false);
-
-    const planSelect = document.getElementById('fin-plan-id');
-    if (planSelect) {
-        planSelect.innerHTML = '<option value="">Avulso / Sem plano</option>' +
-            financeiroPlansCache.map((p) => `<option value="${p.id}">${p.nome} (${formatCurrencyBRL(p.valor)})</option>`).join('');
-    }
 
     const unifPlanSelect = document.getElementById('unif-plan-id');
     if (unifPlanSelect) {
@@ -2584,11 +2562,10 @@ function showUnifFeedback(msg, isError = false) {
 function filterUnifPatients() {
     const sugBox = document.getElementById('unif-cliente-suggestions');
     const hiddenId = document.getElementById('unif-client-id');
-    const infoEl = document.getElementById('unif-saldo-atual-info');
     if (!sugBox) return;
 
     if (hiddenId) hiddenId.value = '';
-    if (infoEl) infoEl.textContent = '';
+    renderStandardPatientSummaryCard('unif-patient-summary-card', null);
 
     const rawQuery = (document.getElementById('unif-cliente-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
@@ -2622,7 +2599,6 @@ function selectUnifPatient(clientId) {
     const hiddenId = document.getElementById('unif-client-id');
     const sugBox = document.getElementById('unif-cliente-suggestions');
     const planSelect = document.getElementById('unif-plan-id');
-    const infoEl = document.getElementById('unif-saldo-atual-info');
 
     if (hiddenId) hiddenId.value = clientId;
     if (searchInput && pat) searchInput.value = pat.nome;
@@ -2631,9 +2607,10 @@ function selectUnifPatient(clientId) {
         sugBox.classList.add('hidden');
     }
 
-    if (infoEl && pat) {
-        const b = getClientAllBalances(pat);
-        infoEl.textContent = `Saldos atuais de ${pat.nome}: Pilates (${b.pilates.sessoes} sess. / ${b.pilates.reposicoes} remarc.) • Homecare (${b.homecare.sessoes} sess. / ${b.homecare.reposicoes} remarc.) • Clínico (${b.clinica.sessoes} sess. / ${b.clinica.reposicoes} remarc.). As novas sessões serão somadas à modalidade do plano.`;
+    if (pat) {
+        renderStandardPatientSummaryCard('unif-patient-summary-card', pat, {
+            extraNote: 'As novas sessões do plano serão somadas ao saldo disponível da modalidade escolhida.'
+        });
     }
 
     if (planSelect && pat?.plano_id) {
@@ -2654,8 +2631,7 @@ function onUnifPlanChange() {
     if (sessInput && plan.qtd_sessoes != null) sessInput.value = Number(plan.qtd_sessoes);
     if (valInput && plan.valor != null) valInput.value = Number(plan.valor).toFixed(2);
     if (modSelect && plan.modalidade) {
-        const modNorm = normalizeModality(plan.modalidade);
-        modSelect.value = modNorm;
+        modSelect.value = normalizeModality(plan.modalidade);
     }
 }
 
@@ -2730,11 +2706,10 @@ async function handleApplyPlanAndSchedule(event) {
         const plan = financeiroPlansCache.find((p) => p.id === planId);
         const targetMod = normalizeModality(document.getElementById('unif-modalidade')?.value || plan?.modalidade || 'pilates');
 
-        const currentModBal = getClientModalityBalance(patient, targetMod);
-        const novoSaldoModSessoes = currentModBal.sessoes + qtdAdicionar;
+        const saldoAtualMod = getClientModalityBalance(patient, targetMod);
+        const novoSaldoModSessoes = saldoAtualMod + qtdAdicionar;
         const hojeIso = new Date().toISOString().slice(0, 10);
 
-        // 1. Atualiza plano e saldo de sessões da modalidade
         const { error: errClient } = await supabaseClient
             .from('clients')
             .update({
@@ -2753,9 +2728,12 @@ async function handleApplyPlanAndSchedule(event) {
         if (patient) {
             patient.plano_id = planId;
             patient[`sessoes_${targetMod}`] = novoSaldoModSessoes;
+            renderStandardPatientSummaryCard('unif-patient-summary-card', patient, {
+                activeModality: targetMod,
+                extraNote: `Saldo de ${getModalityLabel(targetMod)} atualizado para ${novoSaldoModSessoes} sessão(ões).`
+            });
         }
 
-        // 2. Gera o lançamento financeiro em `payments`
         const paymentPayload = {
             clinica_id: cid,
             client_id: clientId,
@@ -2782,7 +2760,6 @@ async function handleApplyPlanAndSchedule(event) {
             return;
         }
 
-        // Atualiza imediatamente cards e lista na tela
         const novoItemTela = {
             ...(insertedPay || paymentPayload),
             id: insertedPay?.id || `temp-${Date.now()}`,
@@ -2793,7 +2770,6 @@ async function handleApplyPlanAndSchedule(event) {
         updateFinanceiroSummary(financeiroPaymentsCache);
         renderFinanceiroList();
 
-        // 3. Opcionalmente agenda sessões recorrentes em lote
         let resumoLote = '\nCobrança registrada com sucesso.';
         const agendarLote = document.getElementById('unif-agendar-lote')?.checked;
 
@@ -2826,54 +2802,16 @@ async function handleApplyPlanAndSchedule(event) {
             }
         }
 
-        showUnifFeedback(`Plano aplicado! Novo saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
+        showUnifFeedback(`Plano aplicado! Saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
         document.getElementById('form-plano-unificado')?.reset();
         document.getElementById('unif-client-id').value = '';
-        document.getElementById('unif-saldo-atual-info').textContent = '';
+        renderStandardPatientSummaryCard('unif-patient-summary-card', null);
         toggleUnifBatchFields();
         await loadFinanceiroData();
     } catch (err) {
         console.error('Erro inesperado em handleApplyPlanAndSchedule:', err);
         showUnifFeedback('Erro inesperado ao processar: ' + (err?.message || String(err)), true);
     }
-}
-
-async function handleSavePayment(event) {
-    event.preventDefault();
-    if (!supabaseClient || !currentUserProfile?.clinica_id) return;
-
-    const clientId = document.getElementById('fin-client-id')?.value;
-    if (!clientId) {
-        showFinanceiroFeedback('Selecione um paciente da lista de busca antes de salvar.', true);
-        return;
-    }
-
-    const statusVal = document.getElementById('fin-status')?.value || 'pendente';
-    const dataPagInput = document.getElementById('fin-data-pagamento')?.value || null;
-    const hojeIso = new Date().toISOString().slice(0, 10);
-
-    const { error } = await supabaseClient.from('payments').insert({
-        clinica_id: currentUserProfile.clinica_id,
-        client_id: clientId,
-        plan_id: document.getElementById('fin-plan-id')?.value || null,
-        descricao: document.getElementById('fin-descricao')?.value.trim(),
-        valor: Number(document.getElementById('fin-valor')?.value || 0),
-        data_vencimento: document.getElementById('fin-data-vencimento')?.value,
-        data_pagamento: statusVal === 'pago' ? (dataPagInput || hojeIso) : dataPagInput,
-        forma_pagamento: document.getElementById('fin-forma-pagamento')?.value || null,
-        status: statusVal,
-        comprovante_info: document.getElementById('fin-comprovante-info')?.value.trim() || null
-    });
-
-    if (error) {
-        showFinanceiroFeedback('Erro ao salvar lançamento: ' + error.message, true);
-        return;
-    }
-
-    document.getElementById('form-cad-financeiro')?.reset();
-    document.getElementById('fin-client-id').value = '';
-    showFinanceiroFeedback('Lançamento financeiro salvo com sucesso!');
-    await loadFinanceiroData();
 }
 
 async function markPaymentAsPaid(paymentId) {
@@ -2923,15 +2861,16 @@ function resetSystemViewsState() {
     const terSearch = document.getElementById('ter-search-input');
     if (terSearch) terSearch.value = '';
 
-    if (typeof activeClienteSummaryFilter !== 'undefined') activeClienteSummaryFilter = null;
-    if (typeof activeTerapeutaSummaryFilter !== 'undefined') activeTerapeutaSummaryFilter = null;
-    if (typeof highlightSummaryCard === 'function') {
-        highlightSummaryCard('cli', ['all', 'ativo_com_plano', 'ativo_sem_plano', 'inativo'], null);
-        highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], null);
-    }
+    activeClienteSummaryFilter = null;
+    activeTerapeutaSummaryFilter = null;
+    highlightSummaryCard('cli', ['all', 'ativo_com_plano', 'ativo_sem_plano', 'inativo'], null);
+    highlightSummaryCard('ter', ['all', 'ativo', 'inativo'], null);
 
     document.getElementById('form-cad-agenda')?.reset();
+    document.getElementById('form-agenda-lote')?.reset();
     document.getElementById('ag-feedback')?.classList.add('hidden');
+    document.getElementById('ag-lote-feedback')?.classList.add('hidden');
+    renderStandardPatientSummaryCard('ag-patient-summary-card', null);
     const agSearch = document.getElementById('ag-cliente-search');
     if (agSearch) agSearch.value = '';
     const agSug = document.getElementById('ag-cliente-suggestions');
@@ -2939,7 +2878,7 @@ function resetSystemViewsState() {
         agSug.innerHTML = '';
         agSug.classList.add('hidden');
     }
-    if (typeof pendingAgendaClientId !== 'undefined') pendingAgendaClientId = null;
+    pendingAgendaClientId = null;
 
     document.getElementById('form-cad-evolucao')?.reset();
     document.getElementById('evo-feedback')?.classList.add('hidden');
@@ -2950,8 +2889,8 @@ function resetSystemViewsState() {
         evoSug.innerHTML = '';
         evoSug.classList.add('hidden');
     }
-    document.getElementById('evo-selected-patient-card')?.classList.add('hidden');
-    if (typeof currentEvolutionClientId !== 'undefined') currentEvolutionClientId = null;
+    renderStandardPatientSummaryCard('evo-selected-patient-card', null);
+    currentEvolutionClientId = null;
 
     const listaEvo = document.getElementById('lista-evolucoes');
     if (listaEvo) {
@@ -2959,15 +2898,6 @@ function resetSystemViewsState() {
     }
 
     document.getElementById('fin-feedback')?.classList.add('hidden');
-    const finClientId = document.getElementById('fin-client-id');
-    if (finClientId) finClientId.value = '';
-    const finSearch = document.getElementById('fin-cliente-search');
-    if (finSearch) finSearch.value = '';
-    const finSug = document.getElementById('fin-cliente-suggestions');
-    if (finSug) {
-        finSug.innerHTML = '';
-        finSug.classList.add('hidden');
-    }
     const finListSearch = document.getElementById('fin-list-search');
     if (finListSearch) finListSearch.value = '';
     const finListSug = document.getElementById('fin-list-suggestions');
@@ -2989,7 +2919,6 @@ function resetSystemViewsState() {
         unifSug.innerHTML = '';
         unifSug.classList.add('hidden');
     }
-    const unifSaldoInfo = document.getElementById('unif-saldo-atual-info');
-    if (unifSaldoInfo) unifSaldoInfo.textContent = '';
+    renderStandardPatientSummaryCard('unif-patient-summary-card', null);
     document.getElementById('unif-batch-fields')?.classList.add('hidden');
 }
