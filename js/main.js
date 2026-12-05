@@ -3071,8 +3071,8 @@ function resetSystemViewsState() {
     document.getElementById('cli-feedback')?.classList.add('hidden');
     document.getElementById('ter-feedback')?.classList.add('hidden');
     document.getElementById('pla-feedback')?.classList.add('hidden');
-   
-  const agToggleLote =
+
+    const agToggleLote =
         document.getElementById('ag-lote-toggle') ||
         document.getElementById('ag-toggle-lote');
     if (agToggleLote) agToggleLote.checked = false;
@@ -3096,8 +3096,11 @@ function resetSystemViewsState() {
     document.getElementById('form-cad-agenda')?.reset();
     const agCliId = document.getElementById('ag-cliente-id');
     if (agCliId) agCliId.value = '';
-    const agToggleLote = document.getElementById('ag-toggle-lote');
-    if (agToggleLote) agToggleLote.checked = false;
+    const agToggleLoteAtual =
+        document.getElementById('ag-lote-toggle') ||
+        document.getElementById('ag-toggle-lote') ||
+        agToggleLote;
+    if (agToggleLoteAtual) agToggleLoteAtual.checked = false;
     document.getElementById('ag-batch-fields')?.classList.add('hidden');
     document.getElementById('ag-feedback')?.classList.add('hidden');
     document.getElementById('ag-lote-feedback')?.classList.add('hidden');
