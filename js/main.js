@@ -382,7 +382,7 @@ function exitSystemToPublicSite() {
 }
 
 function switchSystemTab(tabName) {
-    ['dashboard', 'posts', 'cadastros', 'agenda', 'evolucao', 'financeiro', 'placeholder'].forEach((view) => {
+    ['dashboard', 'posts', 'cadastros', 'agenda', 'evolucao', 'financeiro', 'placeholder', 'clinicas'].forEach((view) => {
         document.getElementById(`sys-view-${view}`)?.classList.add('hidden');
     });
 
@@ -405,7 +405,10 @@ function switchSystemTab(tabName) {
     } else if (tabName === 'financeiro') {
         document.getElementById('sys-view-financeiro')?.classList.remove('hidden');
         loadFinanceiroData();
-    } else {
+    } } else if (tabName === 'clinicas') {
+    document.getElementById('sys-view-clinicas')?.classList.remove('hidden');
+    loadClinicasView();
+   } else {
         const titles = {
             evolucao: 'Atendimento & Evolução Clínica',
             financeiro: 'Controle Financeiro',
@@ -1784,18 +1787,18 @@ async function loadAgendaData() {
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
     }
 
-    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
-    const modAtiva = (filtroMod && filtroMod !== 'todas') ? normalizeModality(filtroMod) : null;
-
     let query = supabaseClient
         .from('appointments')
         .select('*, clients(*, plans(nome, modalidade)), therapists(nome)')
         .eq('clinica_id', cid)
-        .eq('status', 'agendado')
         .order('data_hora', { ascending: true });
 
-    if (modAtiva) {
-        query = query.eq('modalidade', modAtiva);
+    if (currentUserProfile?.tipo_perfil === 'cliente') {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        const myClient = (clientes || []).find((c) => c.profile_id === session?.user?.id);
+        if (myClient?.id) {
+            query = query.eq('client_id', myClient.id);
+        }
     }
 
     const { data: items, error } = await query;
@@ -1807,13 +1810,9 @@ async function loadAgendaData() {
         return;
     }
 
-    if (!items || items.length === 0) {
-        listaEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum horário agendado para este filtro.</p>';
-        return;
-    }
-
+    agendaItemsCache = items || [];
     agendaStatusCache = {};
-    items.forEach((item) => {
+    agendaItemsCache.forEach((item) => {
         agendaStatusCache[item.id] = {
             status: item.status,
             clientId: item.client_id,
@@ -1823,41 +1822,7 @@ async function loadAgendaData() {
         };
     });
 
-    listaEl.innerHTML = items.map((item) => {
-        const dt = new Date(item.data_hora).toLocaleString('pt-BR', {
-            dateStyle: 'short',
-            timeStyle: 'short'
-        });
-        const mod = normalizeModality(item.modalidade);
-        const saldoDisp = getClientModalityBalance(item.clients, mod);
-        const agendadosMod = agendadosPorClienteMod[`${item.client_id}::${mod}`] || 0;
-        const homecareWindowBadge = mod === 'homecare'
-            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blush/80 text-oliveDark">Janela -30 min / +50m+30m bloqueada</span>'
-            : '';
-
-        return `
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/80 border border-borderWarm">
-                <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
-                        ${homecareWindowBadge}
-                    </div>
-                    <p class="font-bold text-oliveDark mt-0.5">${dt} — ${item.clients?.nome || 'Cliente'}</p>
-                    <p class="text-xs text-inkMuted">
-                        Terapeuta: ${item.therapists?.nome || 'A definir'} • ${getModalityLabel(mod)} saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
-                        ${item.observacoes ? ' • ' + item.observacoes : ''}
-                    </p>
-                </div>
-                <div class="flex items-center gap-2 self-start sm:self-center">
-                    <select onchange="updateAppointmentStatus('${item.id}', '${item.client_id || ''}', this.value, '${mod}')" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
-                        <option value="agendado" ${item.status === 'agendado' ? 'selected' : ''}>Agendado</option>
-                        <option value="remarcado" ${item.status === 'remarcado' ? 'selected' : ''}>Remarcado</option>
-                        <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
-                    </select>
-                </div>
-            </div>
-        `;
-    }).join('');
+    renderAgendaCalendarView();
 }
 
 async function adjustClientSessionBalance(clientId, oldStatus, newStatus, modalidade = 'pilates') {
@@ -2548,12 +2513,22 @@ function isAdminOrMaster() {
     );
 }
 
+function canManageAgenda() {
+    const role = currentUserProfile?.tipo_perfil;
+    return Boolean(
+        currentUserProfile?.is_master ||
+        currentUserProfile?.is_adm ||
+        role === 'super_adm' ||
+        role === 'terapeuta'
+    );
+}
+
 function applyAgendaPermissionsForRole() {
-    const canCreateOrDelete = isAdminOrMaster();
     const formAgenda = document.getElementById('form-cad-agenda');
-    if (formAgenda) {
-        formAgenda.classList.toggle('hidden', !canCreateOrDelete);
-    }
+    const batchBox = document.getElementById('ag-batch-box');
+    const canManage = canManageAgenda();
+    if (formAgenda) formAgenda.classList.toggle('hidden', !canManage);
+    if (batchBox) batchBox.classList.toggle('hidden', !canManage);
 }
 
 function showFinanceiroFeedback(msg, isError = false) {
@@ -3158,4 +3133,163 @@ function resetSystemViewsState() {
     }
     renderStandardPatientSummaryCard('unif-patient-summary-card', null);
     document.getElementById('unif-batch-fields')?.classList.add('hidden');
+}
+/* ==========================================================================
+   12. MÓDULO CLINICAS (GESTÃO DE SAAS)
+   ========================================================================== */
+let clinicasSaasCache = [];
+
+function slugifyClinica(text) {
+    return String(text || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
+function showClinicaSaasFeedback(msg, isError = false) {
+    const el = document.getElementById('cli-saas-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError
+        ? 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium'
+        : 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+    el.classList.remove('hidden');
+}
+
+function openClinicaForm(clinica = null) {
+    const form = document.getElementById('form-cad-clinica');
+    const titleEl = document.getElementById('cli-saas-form-title');
+    if (!form) return;
+
+    document.getElementById('cli-saas-feedback')?.classList.add('hidden');
+    form.classList.remove('hidden');
+
+    if (clinica) {
+        if (titleEl) titleEl.textContent = `Editando Clínica: ${clinica.nome}`;
+        document.getElementById('cli-saas-id').value = clinica.id;
+        document.getElementById('cli-saas-nome').value = clinica.nome || '';
+        document.getElementById('cli-saas-slug').value = clinica.slug || '';
+        document.getElementById('cli-saas-plano').value = clinica.plano_saas || 'essencial';
+        document.getElementById('cli-saas-status').value = clinica.status_assinatura || 'ativa';
+        document.getElementById('cli-saas-logo').value = clinica.logo_url || '';
+    } else {
+        if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
+        form.reset();
+        document.getElementById('cli-saas-id').value = '';
+        document.getElementById('cli-saas-status').value = 'ativa';
+    }
+}
+
+function closeClinicaForm() {
+    document.getElementById('form-cad-clinica')?.classList.add('hidden');
+}
+
+function editClinicaSaas(id) {
+    const cli = clinicasSaasCache.find((c) => c.id === id);
+    if (cli) openClinicaForm(cli);
+}
+
+async function toggleClinicaAssinatura(id, currentStatus) {
+    if (!supabaseClient || !id) return;
+    const nextStatus = currentStatus === 'ativa' ? 'suspensa' : 'ativa';
+    const { error } = await supabaseClient
+        .from('clinicas')
+        .update({ status_assinatura: nextStatus })
+        .eq('id', id);
+
+    if (error) {
+        alert('Erro ao atualizar assinatura: ' + error.message);
+        return;
+    }
+    await loadClinicasView();
+}
+
+async function loadClinicasView() {
+    const listEl = document.getElementById('lista-clinicas');
+    if (!listEl || !supabaseClient) return;
+
+    const { data, error } = await supabaseClient
+        .from('clinicas')
+        .select('id, nome, slug, logo_url, plano_saas, status_assinatura, created_at')
+        .order('nome', { ascending: true });
+
+    if (error) {
+        listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar clínicas: ${error.message}</p>`;
+        return;
+    }
+
+    clinicasSaasCache = data || [];
+    if (clinicasSaasCache.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhuma clínica cadastrada.</p>';
+        return;
+    }
+
+    listEl.innerHTML = clinicasSaasCache.map((c) => {
+        const isAtiva = c.status_assinatura === 'ativa';
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-cardLight/85 border border-borderWarm">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-bold text-oliveDark">${c.nome}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isAtiva ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'}">
+                            ${c.status_assinatura || 'ativa'}
+                        </span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-paper border border-borderWarm text-oliveDark">
+                            Plano: ${c.plano_saas || 'padrão'}
+                        </span>
+                    </div>
+                    <p class="text-xs text-inkMuted">Slug: <span class="font-mono">${c.slug || '-'}</span></p>
+                </div>
+                <div class="flex items-center gap-2 self-start sm:self-center">
+                    <button type="button" onclick="editClinicaSaas('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+                        Editar
+                    </button>
+                    <button type="button" onclick="toggleClinicaAssinatura('${c.id}', '${c.status_assinatura || 'ativa'}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 hover:bg-petal text-oliveDark text-xs font-semibold transition">
+                        ${isAtiva ? 'Suspender' : 'Ativar'}
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function handleSaveClinica(event) {
+    event.preventDefault();
+    if (!supabaseClient) return;
+
+    const id = document.getElementById('cli-saas-id')?.value;
+    const nome = document.getElementById('cli-saas-nome')?.value.trim();
+    const rawSlug = document.getElementById('cli-saas-slug')?.value.trim();
+    const slug = slugifyClinica(rawSlug || nome);
+    const planoSaas = document.getElementById('cli-saas-plano')?.value || null;
+    const statusAssinatura = document.getElementById('cli-saas-status')?.value || 'ativa';
+    const logoUrl = document.getElementById('cli-saas-logo')?.value.trim() || null;
+
+    if (!nome || !slug) {
+        showClinicaSaasFeedback('Informe o nome e o slug da clínica.', true);
+        return;
+    }
+
+    const payload = {
+        nome,
+        slug,
+        plano_saas: planoSaas,
+        status_assinatura: statusAssinatura,
+        logo_url: logoUrl
+    };
+
+    const result = id
+        ? await supabaseClient.from('clinicas').update(payload).eq('id', id)
+        : await supabaseClient.from('clinicas').insert(payload);
+
+    if (result.error) {
+        showClinicaSaasFeedback('Erro ao salvar clínica: ' + result.error.message, true);
+        return;
+    }
+
+    showClinicaSaasFeedback(id ? 'Clínica atualizada com sucesso!' : 'Clínica cadastrada com sucesso!');
+    closeClinicaForm();
+    await loadClinicasView();
 }
