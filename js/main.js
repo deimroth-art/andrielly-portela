@@ -3397,7 +3397,7 @@ function resetSystemViewsState() {
 
 
 /* ==========================================================================
-   12. MÓDULO CLINICAS (GESTÃO DE SAAS)
+   12. MÓDULO CLINICAS (GESTÃO DE SAAS), ACESSOS E REDEFINIÇÃO DE SENHA
    ========================================================================== */
 
 let clinicasSaasCache = [];
@@ -3421,6 +3421,133 @@ function showClinicaSaasFeedback(msg, isError = false) {
     el.classList.remove('hidden');
 }
 
+/* Provisiona acesso (ADM da clínica, Terapeuta ou Cliente) */
+async function provisionSystemUserAccess({
+    email,
+    nome = null,
+    tipoPerfil = 'cliente',
+    isAdm = false,
+    clinicaId = null,
+    initialPassword = null
+}) {
+    if (!supabaseClient || !email) {
+        return { ok: false, mode: 'none' };
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+
+    // 1. Tenta Edge Function (cria/atualiza usuário no Auth com senha inicial e vincula profile)
+    try {
+        const { data, error } = await supabaseClient.functions.invoke('provision-user-access', {
+            body: {
+                email: cleanEmail,
+                nome: nome || null,
+                tipo_perfil: tipoPerfil,
+                is_adm: Boolean(isAdm),
+                clinica_id: clinicaId || null,
+                password: initialPassword || null
+            }
+        });
+
+        if (!error && !data?.error) {
+            return {
+                ok: true,
+                mode: initialPassword ? 'password_set' : 'invited'
+            };
+        }
+    } catch (_) {
+        // Fallback caso a Edge Function ainda não exista no projeto
+    }
+
+    // 2. Fallback direto pelo Auth/Profiles: atualiza perfil se já existir e envia e-mail de acesso/redefinição
+    const profileUpdate = {
+        tipo_perfil: tipoPerfil,
+        is_adm: Boolean(isAdm)
+    };
+    if (clinicaId) {
+        profileUpdate.clinica_id = clinicaId;
+    }
+
+    await supabaseClient
+        .from('profiles')
+        .update(profileUpdate)
+        .eq('email', cleanEmail);
+
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const { error: resetError } = await supabaseClient.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo
+    });
+
+    if (resetError) {
+        return {
+            ok: false,
+            mode: 'error',
+            message: resetError.message
+        };
+    }
+
+    return {
+        ok: true,
+        mode: 'recovery_email'
+    };
+}
+
+/* Helper para usar no cadastro de Terapeutas e Clientes */
+async function sendUserAccessEmail({ email, nome = null, tipoPerfil = 'cliente', isAdm = false, clinicaId = null }) {
+    const targetClinicaId = clinicaId || currentUserProfile?.clinica_id || null;
+    const res = await provisionSystemUserAccess({
+        email,
+        nome,
+        tipoPerfil,
+        isAdm,
+        clinicaId: targetClinicaId,
+        initialPassword: null
+    });
+
+    if (!res.ok) return '';
+    return ` E-mail de acesso enviado para ${String(email).trim().toLowerCase()}.`;
+}
+
+/* Fluxo revisado de "Redefinir senha" */
+async function handleRequestPasswordReset(event) {
+    if (event) event.preventDefault();
+    if (!supabaseClient) return;
+
+    const emailInput =
+        document.getElementById('recovery-email') ||
+        document.getElementById('login-email');
+    const feedback =
+        document.getElementById('recovery-feedback') ||
+        document.getElementById('login-feedback');
+
+    const email = (emailInput?.value || '').trim().toLowerCase();
+    if (!email) {
+        if (feedback) {
+            feedback.textContent = 'Informe o e-mail cadastrado para receber o link de redefinição de senha.';
+            feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+            feedback.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+
+    if (!feedback) return;
+
+    if (error) {
+        feedback.textContent = 'Não foi possível enviar o link de redefinição: ' + error.message;
+        feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+    } else {
+        feedback.textContent = 'Link de redefinição de senha enviado para ' + email + '.';
+        feedback.className = 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+        if (emailInput && emailInput.id === 'recovery-email') {
+            emailInput.value = '';
+        }
+    }
+    feedback.classList.remove('hidden');
+}
+
 function openClinicaForm(clinica = null) {
     const form = document.getElementById('form-cad-clinica');
     const titleEl = document.getElementById('cli-saas-form-title');
@@ -3437,6 +3564,12 @@ function openClinicaForm(clinica = null) {
         document.getElementById('cli-saas-plano').value = clinica.plano_saas || 'essencial';
         document.getElementById('cli-saas-status').value = clinica.status_assinatura || 'ativa';
         document.getElementById('cli-saas-logo').value = clinica.logo_url || '';
+        if (document.getElementById('cli-saas-adm-email')) {
+            document.getElementById('cli-saas-adm-email').value = clinica.email_adm || '';
+        }
+        if (document.getElementById('cli-saas-adm-senha')) {
+            document.getElementById('cli-saas-adm-senha').value = '';
+        }
     } else {
         if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
         form.reset();
@@ -3475,7 +3608,7 @@ async function loadClinicasView() {
 
     const { data, error } = await supabaseClient
         .from('clinicas')
-        .select('id, nome, slug, logo_url, plano_saas, status_assinatura, created_at')
+        .select('id, nome, slug, logo_url, plano_saas, status_assinatura, email_adm, created_at')
         .order('nome', { ascending: true });
 
     if (error) {
@@ -3503,7 +3636,10 @@ async function loadClinicasView() {
                             Plano: ${c.plano_saas || 'padrão'}
                         </span>
                     </div>
-                    <p class="text-xs text-inkMuted">Slug: <span class="font-mono">${c.slug || '-'}</span></p>
+                    <p class="text-xs text-inkMuted">
+                        Slug: <span class="font-mono">${c.slug || '-'}</span>
+                        ${c.email_adm ? ` • ADM: ${c.email_adm}` : ''}
+                    </p>
                 </div>
                 <div class="flex items-center gap-2 self-start sm:self-center">
                     <button type="button" onclick="editClinicaSaas('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
@@ -3529,6 +3665,8 @@ async function handleSaveClinica(event) {
     const planoSaas = document.getElementById('cli-saas-plano')?.value || null;
     const statusAssinatura = document.getElementById('cli-saas-status')?.value || 'ativa';
     const logoUrl = document.getElementById('cli-saas-logo')?.value.trim() || null;
+    const admEmail = document.getElementById('cli-saas-adm-email')?.value.trim().toLowerCase() || '';
+    const admSenha = document.getElementById('cli-saas-adm-senha')?.value || '';
 
     if (!nome || !slug) {
         showClinicaSaasFeedback('Informe o nome e o slug da clínica.', true);
@@ -3542,17 +3680,38 @@ async function handleSaveClinica(event) {
         status_assinatura: statusAssinatura,
         logo_url: logoUrl
     };
+    if (admEmail) {
+        payload.email_adm = admEmail;
+    }
 
-    const result = id
-        ? await supabaseClient.from('clinicas').update(payload).eq('id', id)
-        : await supabaseClient.from('clinicas').insert(payload);
+    const { data: savedClinica, error } = id
+        ? await supabaseClient.from('clinicas').update(payload).eq('id', id).select('id').single()
+        : await supabaseClient.from('clinicas').insert(payload).select('id').single();
 
-    if (result.error) {
-        showClinicaSaasFeedback('Erro ao salvar clínica: ' + result.error.message, true);
+    if (error) {
+        showClinicaSaasFeedback('Erro ao salvar clínica: ' + error.message, true);
         return;
     }
 
-    showClinicaSaasFeedback(id ? 'Clínica atualizada com sucesso!' : 'Clínica cadastrada com sucesso!');
+    let acessoMsg = '';
+    if (admEmail && savedClinica?.id) {
+        const resAcesso = await provisionSystemUserAccess({
+            email: admEmail,
+            nome: `ADM ${nome}`,
+            tipoPerfil: 'terapeuta',
+            isAdm: true,
+            clinicaId: savedClinica.id,
+            initialPassword: admSenha || null
+        });
+
+        if (resAcesso.ok) {
+            acessoMsg = resAcesso.mode === 'password_set'
+                ? ` Senha/acesso ADM configurado para ${admEmail}.`
+                : ` E-mail de acesso/redefinição enviado para ${admEmail}.`;
+        }
+    }
+
+    showClinicaSaasFeedback((id ? 'Clínica atualizada com sucesso!' : 'Clínica cadastrada com sucesso!') + acessoMsg);
     closeClinicaForm();
     await loadClinicasView();
 }
