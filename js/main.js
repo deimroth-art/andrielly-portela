@@ -1627,13 +1627,14 @@ let agendaClientesCache = [];
 let agendaScheduledByClientModCache = {};
 
 function toggleAgendaBatchFields() {
-    const checkbox = document.getElementById('ag-toggle-lote');
+    const checkbox =
+        document.getElementById('ag-lote-toggle') ||
+        document.getElementById('ag-toggle-lote');
     const box = document.getElementById('ag-batch-fields');
     if (!box) return;
 
     const checked = Boolean(checkbox?.checked);
     box.classList.toggle('hidden', !checked);
-    box.style.display = checked ? 'block' : 'none';
 }
 
 function goToAgendaForClient(clientId) {
@@ -3070,6 +3071,13 @@ function resetSystemViewsState() {
     document.getElementById('cli-feedback')?.classList.add('hidden');
     document.getElementById('ter-feedback')?.classList.add('hidden');
     document.getElementById('pla-feedback')?.classList.add('hidden');
+   
+   const agToggleLote =
+    document.getElementById('ag-lote-toggle') ||
+    document.getElementById('ag-toggle-lote');
+if (agToggleLote) agToggleLote.checked = false;
+document.getElementById('ag-batch-fields')?.classList.add('hidden');
+```[cite: 15]
 
     const cliSearch = document.getElementById('cli-search-input');
     if (cliSearch) cliSearch.value = '';
