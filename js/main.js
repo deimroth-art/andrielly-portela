@@ -2419,10 +2419,13 @@ async function selectEvolutionPatient(clientId) {
             .order('created_at', { ascending: false })
     ]);
 
-    const selApp = document.getElementById('evo-appointment-id');
+const selApp = document.getElementById('evo-appointment-id');
     if (selApp) {
+        const agendados = (apps || []).filter(
+            (a) => String(a.status || '').toLowerCase() === 'agendado'
+        );
         selApp.innerHTML = '<option value="">Sem vínculo específico</option>' +
-            (apps || []).map((a) => {
+            agendados.map((a) => {
                 const dt = new Date(a.data_hora).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
                 return `<option value="${a.id}">${dt} • ${getModalityLabel(a.modalidade)} (${a.status})</option>`;
             }).join('');
