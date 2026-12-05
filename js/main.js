@@ -3072,11 +3072,11 @@ function resetSystemViewsState() {
     document.getElementById('ter-feedback')?.classList.add('hidden');
     document.getElementById('pla-feedback')?.classList.add('hidden');
    
-   const agToggleLote =
-    document.getElementById('ag-lote-toggle') ||
-    document.getElementById('ag-toggle-lote');
-if (agToggleLote) agToggleLote.checked = false;
-document.getElementById('ag-batch-fields')?.classList.add('hidden');
+  const agToggleLote =
+        document.getElementById('ag-lote-toggle') ||
+        document.getElementById('ag-toggle-lote');
+    if (agToggleLote) agToggleLote.checked = false;
+    document.getElementById('ag-batch-fields')?.classList.add('hidden');
 
     const cliSearch = document.getElementById('cli-search-input');
     if (cliSearch) cliSearch.value = '';
