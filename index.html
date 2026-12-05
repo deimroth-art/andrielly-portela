@@ -915,19 +915,53 @@
                             <i class="fa-solid fa-calendar-plus mr-1"></i> Agendar Horário
                         </button>
                     </form>
+<div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+            <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Calendário de Horários</h4>
+            <p id="agenda-period-label" class="text-sm font-bold text-oliveDark mt-0.5">-</p>
+        </div>
 
-                    <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Horários Agendados</h4>
-                            <select id="ag-filtro-modalidade" onchange="loadAgendaData()" class="px-3.5 py-2 rounded-xl bg-cardLight/80 border border-borderWarm text-xs font-semibold text-oliveDark focus:outline-none focus:border-olive">
-                                <option value="todas">Todas as modalidades</option>
-                                <option value="pilates">Pilates</option>
-                                <option value="homecare">Homecare</option>
-                                <option value="clinica">Atendimento Clínico</option>
-                            </select>
-                        </div>
-                        <div id="lista-agenda" class="space-y-2.5 text-xs sm:text-sm">Carregando agenda...</div>
-                    </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- Modos: Dia / Semana / Mês -->
+            <div class="inline-flex rounded-xl bg-cardLight/90 border border-borderWarm p-1 text-xs font-bold">
+                <button type="button" id="ag-view-day" onclick="setAgendaCalendarView('day')" class="cursor-pointer px-3 py-1.5 rounded-lg text-oliveDark hover:bg-blush/60 transition">
+                    Dia
+                </button>
+                <button type="button" id="ag-view-week" onclick="setAgendaCalendarView('week')" class="cursor-pointer px-3 py-1.5 rounded-lg bg-oliveSageBtn text-white transition">
+                    Semana
+                </button>
+                <button type="button" id="ag-view-month" onclick="setAgendaCalendarView('month')" class="cursor-pointer px-3 py-1.5 rounded-lg text-oliveDark hover:bg-blush/60 transition">
+                    Mês
+                </button>
+            </div>
+
+            <!-- Navegação + Qualquer data futura -->
+            <div class="inline-flex items-center gap-1.5">
+                <button type="button" onclick="goAgendaToday()" class="cursor-pointer px-3 py-2 rounded-xl bg-cardLight/90 hover:bg-blush/70 border border-borderWarm text-xs font-bold text-oliveDark transition">
+                    Hoje
+                </button>
+                <button type="button" onclick="stepAgendaDate(-1)" aria-label="Período anterior" class="cursor-pointer px-2.5 py-2 rounded-xl bg-cardLight/90 hover:bg-blush/70 border border-borderWarm text-xs font-bold text-oliveDark transition">
+                    &lt;
+                </button>
+                <input type="date" id="ag-calendar-date" onchange="onAgendaCalendarDateChange(this.value)" aria-label="Selecionar data ou data futura" class="px-3 py-1.5 rounded-xl bg-cardLight/90 border border-borderWarm text-xs font-semibold text-oliveDark focus:outline-none focus:border-olive">
+                <button type="button" onclick="stepAgendaDate(1)" aria-label="Próximo período" class="cursor-pointer px-2.5 py-2 rounded-xl bg-cardLight/90 hover:bg-blush/70 border border-borderWarm text-xs font-bold text-oliveDark transition">
+                    &gt;
+                </button>
+            </div>
+
+            <select id="ag-filtro-modalidade" onchange="renderAgendaCalendarView()" class="px-3.5 py-2 rounded-xl bg-cardLight/80 border border-borderWarm text-xs font-semibold text-oliveDark focus:outline-none focus:border-olive">
+                <option value="todas">Todas as modalidades</option>
+                <option value="pilates">Pilates</option>
+                <option value="homecare">Homecare</option>
+                <option value="clinica">Atendimento Clínico</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="lista-agenda" class="space-y-3 text-xs sm:text-sm">Carregando agenda...</div>
+</div>
+
                 </div>
 
                 <!-- SUBTELA 5: ATENDIMENTO & EVOLUÇÃO CLÍNICA (PRONTUÁRIO) -->
@@ -1188,12 +1222,77 @@
                     </div>
                 </div>
 
-                <!-- SUBTELA 7: PRÓXIMOS MÓDULOS -->
-                <div id="sys-view-placeholder" class="hidden p-8 rounded-2xl bg-paper/80 border border-borderWarm text-center space-y-2">
-                    <h3 id="placeholder-title" class="font-serif text-2xl font-bold text-oliveDark">Módulo</h3>
-                    <p class="text-xs sm:text-sm text-inkMain/80">As tabelas já estão criadas no Supabase; construiremos esta tela na próxima etapa.</p>
-                </div>
+       <!-- SUBTELA: GESTÃO DE CLÍNICAS ASSINANTES (SUPER ADM) -->
+<div id="sys-view-clinicas" class="hidden space-y-6">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-6 rounded-2xl bg-paper/80 border border-borderWarm">
+        <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-olive">Multi-Tenant • Super ADM</span>
+            <h3 class="font-serif text-xl sm:text-2xl font-bold text-oliveDark">Gestão de Clínicas Assinantes</h3>
+            <p class="text-xs text-inkMuted mt-0.5">Cadastre, edite e acompanhe o status de assinatura das clínicas na plataforma.</p>
+        </div>
+        <button type="button" onclick="openClinicaForm()" class="cursor-pointer px-4 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition self-start sm:self-center">
+            <i class="fa-solid fa-plus mr-1"></i> Nova Clínica
+        </button>
+    </div>
+
+    <form id="form-cad-clinica" onsubmit="handleSaveClinica(event)" class="hidden p-6 rounded-2xl bg-paper/85 border border-borderWarm space-y-4">
+        <input type="hidden" id="cli-saas-id">
+        <div class="flex items-center justify-between">
+            <h4 id="cli-saas-form-title" class="font-serif text-lg font-bold text-oliveDark">Cadastrar Clínica</h4>
+            <button type="button" onclick="closeClinicaForm()" class="cursor-pointer text-xs font-semibold text-inkMuted hover:text-oliveDark">
+                Cancelar
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Nome da Clínica *</label>
+                <input type="text" id="cli-saas-nome" required placeholder="Ex.: Espaço Vida & Movimento" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Slug (Identificador URL) *</label>
+                <input type="text" id="cli-saas-slug" required placeholder="ex.: espaco-vida" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Plano SaaS</label>
+                <select id="cli-saas-plano" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                    <option value="essencial">Essencial</option>
+                    <option value="profissional">Profissional</option>
+                    <option value="clinica_plus">Clínica Plus</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Status da Assinatura</label>
+                <select id="cli-saas-status" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+                    <option value="ativa">Ativa</option>
+                    <option value="pendente">Pendente</option>
+                    <option value="suspensa">Suspensa</option>
+                </select>
+            </div>
+
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-oliveDark mb-1">URL do Logo (opcional)</label>
+                <input type="text" id="cli-saas-logo" placeholder="https://... ou img/logo.jpeg" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+        </div>
+
+        <div id="cli-saas-feedback" class="hidden"></div>
+
+        <div class="flex items-center gap-2">
+            <button type="submit" id="cli-saas-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
+                <i class="fa-solid fa-floppy-disk mr-1"></i> Salvar Clínica
+            </button>
+        </div>
+    </form>
+
+    <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-3">
+        <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Clínicas Cadastradas</h4>
+        <div id="lista-clinicas" class="space-y-3 text-xs sm:text-sm">Carregando clínicas...</div>
+    </div>
+</div>
         </section>
     </main>
 
