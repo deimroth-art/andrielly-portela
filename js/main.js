@@ -405,7 +405,7 @@ function switchSystemTab(tabName) {
     } else if (tabName === 'financeiro') {
         document.getElementById('sys-view-financeiro')?.classList.remove('hidden');
         loadFinanceiroData();
-    } } else if (tabName === 'clinicas') {
+    } else if (tabName === 'clinicas') {
     document.getElementById('sys-view-clinicas')?.classList.remove('hidden');
     loadClinicasView();
    } else {
@@ -1628,6 +1628,286 @@ async function loadPublicPosts() {
 let agendaStatusCache = {};
 let agendaClientesCache = [];
 let agendaScheduledByClientModCache = {};
+let agendaItemsCache = [];
+let agendaCalendarView = 'week'; // 'day' | 'week' | 'month'
+let agendaSelectedDate = new Date();
+
+function toDateInputValue(d) {
+    const dt = new Date(d);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function sameCalendarDay(a, b) {
+    const da = new Date(a);
+    const db = new Date(b);
+    return (
+        da.getFullYear() === db.getFullYear() &&
+        da.getMonth() === db.getMonth() &&
+        da.getDate() === db.getDate()
+    );
+}
+
+function setAgendaCalendarView(view) {
+    agendaCalendarView = ['day', 'week', 'month'].includes(view) ? view : 'week';
+    ['day', 'week', 'month'].forEach((v) => {
+        const btn = document.getElementById(`ag-view-${v}`);
+        if (!btn) return;
+        const active = v === agendaCalendarView;
+        btn.className = active
+            ? 'cursor-pointer px-3 py-1.5 rounded-lg bg-oliveSageBtn text-white transition'
+            : 'cursor-pointer px-3 py-1.5 rounded-lg text-oliveDark hover:bg-blush/60 transition';
+    });
+    renderAgendaCalendarView();
+}
+
+function goAgendaToday() {
+    agendaSelectedDate = new Date();
+    renderAgendaCalendarView();
+}
+
+function stepAgendaDate(direction) {
+    const d = new Date(agendaSelectedDate);
+    if (agendaCalendarView === 'day') {
+        d.setDate(d.getDate() + direction);
+    } else if (agendaCalendarView === 'week') {
+        d.setDate(d.getDate() + direction * 7);
+    } else {
+        d.setMonth(d.getMonth() + direction);
+    }
+    agendaSelectedDate = d;
+    renderAgendaCalendarView();
+}
+
+function onAgendaCalendarDateChange(val) {
+    if (!val) return;
+    const [y, m, d] = val.split('-').map(Number);
+    agendaSelectedDate = new Date(y, (m || 1) - 1, d || 1);
+    renderAgendaCalendarView();
+}
+
+function selectCalendarDay(isoDateStr) {
+    const [y, m, d] = isoDateStr.split('-').map(Number);
+    agendaSelectedDate = new Date(y, (m || 1) - 1, d || 1);
+    setAgendaCalendarView('day');
+}
+
+async function requestClientReschedule(appointmentId) {
+    if (!supabaseClient || !appointmentId) return;
+    const current = agendaItemsCache.find((a) => a.id === appointmentId);
+    const note = prompt('Informe o horário ou motivo para solicitar remarcação:');
+    if (!note || !note.trim()) return;
+
+    const nextObs = [current?.observacoes, `Solicitação de remarcação: ${note.trim()}`]
+        .filter(Boolean)
+        .join(' | ');
+
+    const { error } = await supabaseClient
+        .from('appointments')
+        .update({ observacoes: nextObs })
+        .eq('id', appointmentId);
+
+    if (error) {
+        alert('Não foi possível registrar a solicitação: ' + error.message);
+        return;
+    }
+    alert('Solicitação de remarcação enviada!');
+    await loadAgendaData();
+}
+
+async function quickRescheduleAppointment(appointmentId, currentIso) {
+    if (!supabaseClient || !appointmentId) return;
+    const base = currentIso ? new Date(currentIso) : new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const suggested = `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(base.getHours())}:${pad(base.getMinutes())}`;
+
+    const novoValor = prompt('Nova data e hora (AAAA-MM-DDTHH:MM):', suggested);
+    if (!novoValor) return;
+
+    const parsed = new Date(novoValor);
+    if (Number.isNaN(parsed.getTime()) || isPastDateTime(parsed)) {
+        alert('Informe uma data e hora válida a partir de agora.');
+        return;
+    }
+
+    const { error } = await supabaseClient
+        .from('appointments')
+        .update({ data_hora: parsed.toISOString(), status: 'agendado' })
+        .eq('id', appointmentId);
+
+    if (error) {
+        alert('Erro ao remarcar: ' + error.message);
+        return;
+    }
+    await loadAgendaData();
+}
+
+function renderAppointmentCardItem(item, isClienteRole, canManage) {
+    const dtObj = new Date(item.data_hora);
+    const dataStr = dtObj.toLocaleDateString('pt-BR');
+    const horaStr = dtObj.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const mod = normalizeModality(item.modalidade);
+
+    if (isClienteRole) {
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-cardLight/90 border border-borderWarm">
+                <div>
+                    <p class="font-bold text-oliveDark">${dataStr} às ${horaStr}</p>
+                    <p class="text-xs text-inkMuted">${getModalityLabel(mod)} • ${item.status}</p>
+                </div>
+                <button type="button" onclick="requestClientReschedule('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/80 hover:bg-petal text-oliveDark text-xs font-semibold transition self-start sm:self-center">
+                    Solicitar remarcação
+                </button>
+            </div>
+        `;
+    }
+
+    const saldoDisp = getClientModalityBalance(item.clients, mod);
+    const agendadosMod = agendaScheduledByClientModCache[`${item.client_id}::${mod}`] || 0;
+
+    return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/85 border border-borderWarm">
+            <div>
+                <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
+                <p class="font-bold text-oliveDark mt-0.5">${dataStr} às ${horaStr} — ${item.clients?.nome || 'Cliente'}</p>
+                <p class="text-xs text-inkMuted">
+                    Terapeuta: ${item.therapists?.nome || 'A definir'} • Saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
+                    ${item.observacoes ? ' • ' + item.observacoes : ''}
+                </p>
+            </div>
+            ${canManage ? `
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                    <button type="button" onclick="quickRescheduleAppointment('${item.id}', '${item.data_hora}')" class="cursor-pointer px-2.5 py-1.5 rounded-xl bg-paper hover:bg-blush/70 border border-borderWarm text-xs font-semibold text-oliveDark transition">
+                        Remarcar
+                    </button>
+                    <select onchange="updateAppointmentStatus('${item.id}', '${item.client_id || ''}', this.value, '${mod}')" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
+                        <option value="agendado" ${item.status === 'agendado' ? 'selected' : ''}>Agendado</option>
+                        <option value="remarcado" ${item.status === 'remarcado' ? 'selected' : ''}>Remarcado</option>
+                        <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
+                        <option value="realizado" ${item.status === 'realizado' ? 'selected' : ''}>Realizado</option>
+                    </select>
+                </div>
+            ` : ''}
+        </div>
+    `;
+}
+
+function renderAgendaCalendarView() {
+    const listaEl = document.getElementById('lista-agenda');
+    const labelEl = document.getElementById('agenda-period-label');
+    const dateInput = document.getElementById('ag-calendar-date');
+    if (!listaEl) return;
+
+    if (dateInput) {
+        dateInput.value = toDateInputValue(agendaSelectedDate);
+    }
+
+    const isClienteRole = currentUserProfile?.tipo_perfil === 'cliente';
+    const canManage = canManageAgenda();
+    const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
+    const modAtiva = (filtroMod && filtroMod !== 'todas') ? normalizeModality(filtroMod) : null;
+
+    const filteredItems = (agendaItemsCache || [])
+        .filter((item) => (!modAtiva || normalizeModality(item.modalidade) === modAtiva))
+        .sort((a, b) => new Date(a.data_hora) - new Date(b.data_hora));
+
+    const base = new Date(agendaSelectedDate);
+
+    if (agendaCalendarView === 'day') {
+        if (labelEl) labelEl.textContent = `Dia: ${base.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}`;
+        const dayItems = filteredItems.filter((it) => sameCalendarDay(it.data_hora, base));
+        listaEl.innerHTML = dayItems.length
+            ? dayItems.map((it) => renderAppointmentCardItem(it, isClienteRole, canManage)).join('')
+            : '<p class="text-xs text-inkMuted">Nenhum horário para este dia.</p>';
+        return;
+    }
+
+    if (agendaCalendarView === 'week') {
+        const startOfWeek = new Date(base);
+        startOfWeek.setDate(base.getDate() - base.getDay());
+        const days = Array.from({ length: 7 }, (_, idx) => {
+            const d = new Date(startOfWeek);
+            d.setDate(startOfWeek.getDate() + idx);
+            return d;
+        });
+
+        const endOfWeek = days[6];
+        if (labelEl) {
+            labelEl.textContent = `Semana: ${days[0].toLocaleDateString('pt-BR')} a ${endOfWeek.toLocaleDateString('pt-BR')}`;
+        }
+
+        listaEl.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-7 gap-2.5">` + days.map((dayDate) => {
+            const dayApps = filteredItems.filter((it) => sameCalendarDay(it.data_hora, dayDate));
+            const isToday = sameCalendarDay(dayDate, new Date());
+            return `
+                <div class="p-3 rounded-2xl bg-cardLight/80 border ${isToday ? 'border-olive ring-1 ring-olive/40' : 'border-borderWarm'} space-y-2 min-h-[140px]">
+                    <div class="flex items-center justify-between border-b border-borderWarm/60 pb-1.5">
+                        <span class="text-[11px] font-bold uppercase text-oliveDark">${dayDate.toLocaleDateString('pt-BR', { weekday: 'short' })}</span>
+                        <span class="text-xs font-bold text-olive">${dayDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</span>
+                    </div>
+                    <div class="space-y-1.5">
+                        ${dayApps.length ? dayApps.map((ap) => {
+                            const h = new Date(ap.data_hora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                            return `
+                                <div class="p-2 rounded-xl bg-paper border border-borderWarm/80 text-[11px] space-y-1">
+                                    <p class="font-bold text-oliveDark">${h} • ${getModalityLabel(ap.modalidade)}</p>
+                                    ${!isClienteRole ? `<p class="text-inkMain truncate">${ap.clients?.nome || 'Cliente'}</p>` : ''}
+                                    ${canManage ? `
+                                        <div class="flex gap-1 pt-0.5">
+                                            <button type="button" onclick="quickRescheduleAppointment('${ap.id}', '${ap.data_hora}')" class="cursor-pointer px-1.5 py-0.5 rounded bg-blush/70 text-[10px] font-semibold text-oliveDark">Remarcar</button>
+                                        </div>
+                                    ` : `
+                                        <button type="button" onclick="requestClientReschedule('${ap.id}')" class="cursor-pointer px-1.5 py-0.5 rounded bg-blush/70 text-[10px] font-semibold text-oliveDark">Solicitar remarcação</button>
+                                    `}
+                                </div>
+                            `;
+                        }).join('') : '<p class="text-[11px] text-inkMuted">Livre</p>'}
+                    </div>
+                </div>
+            `;
+        }).join('') + `</div>`;
+        return;
+    }
+
+    const year = base.getFullYear();
+    const month = base.getMonth();
+    if (labelEl) {
+        labelEl.textContent = `Mês: ${base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`;
+    }
+
+    const firstDay = new Date(year, month, 1);
+    const lastDay = new Date(year, month + 1, 0);
+    const leadingBlanks = firstDay.getDay();
+    const totalDays = lastDay.getDate();
+
+    const cells = [];
+    for (let i = 0; i < leadingBlanks; i++) {
+        cells.push(`<div class="p-2 rounded-xl bg-paper/40 border border-borderWarm/40 min-h-[82px]"></div>`);
+    }
+
+    for (let dayNum = 1; dayNum <= totalDays; dayNum++) {
+        const cellDate = new Date(year, month, dayNum);
+        const dayApps = filteredItems.filter((it) => sameCalendarDay(it.data_hora, cellDate));
+        const isoStr = toDateInputValue(cellDate);
+
+        cells.push(`
+            <button type="button" onclick="selectCalendarDay('${isoStr}')" class="cursor-pointer text-left p-2 rounded-xl bg-cardLight/85 hover:bg-blush/50 border border-borderWarm min-h-[82px] flex flex-col justify-between transition">
+                <span class="text-xs font-bold text-oliveDark">${dayNum}</span>
+                <div class="space-y-0.5 mt-1">
+                    ${dayApps.slice(0, 2).map((ap) => {
+                        const h = new Date(ap.data_hora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                        return `<div class="text-[10px] px-1.5 py-0.5 rounded bg-olive/15 text-oliveDark truncate">${h}${!isClienteRole && ap.clients?.nome ? ' • ' + ap.clients.nome : ''}</div>`;
+                    }).join('')}
+                    ${dayApps.length > 2 ? `<div class="text-[10px] font-semibold text-olive">+${dayApps.length - 2} horário(s)</div>` : ''}
+                </div>
+            </button>
+        `);
+    }
+
+    listaEl.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">${cells.join('')}</div>`;
+}
 
 function toggleAgendaBatchFields() {
     const checkbox =
@@ -2246,6 +2526,7 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
 
     await loadAgendaData();
 }
+  
 
 
 /* ==========================================================================
