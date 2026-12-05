@@ -3077,7 +3077,6 @@ function resetSystemViewsState() {
     document.getElementById('ag-toggle-lote');
 if (agToggleLote) agToggleLote.checked = false;
 document.getElementById('ag-batch-fields')?.classList.add('hidden');
-```[cite: 15]
 
     const cliSearch = document.getElementById('cli-search-input');
     if (cliSearch) cliSearch.value = '';
