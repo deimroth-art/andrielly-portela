@@ -1278,7 +1278,18 @@
                 <input type="text" id="cli-saas-logo" placeholder="https://... ou img/logo.jpeg" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
         </div>
-
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+  <div>
+    <label class="block text-xs font-bold text-oliveDark mb-1">E-mail do ADM da Clínica</label>
+    <input id="cli-saas-adm-email" type="email" required placeholder="adm@clinica.com.br"
+      class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
+  </div>
+  <div>
+    <label class="block text-xs font-bold text-oliveDark mb-1">Senha Inicial do ADM</label>
+    <input id="cli-saas-adm-senha" type="password" minlength="6" placeholder="Mín. 6 caracteres (ou deixe vazio p/ link)"
+      class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
+  </div>
+</div>
         <div id="cli-saas-feedback" class="hidden"></div>
 
         <div class="flex items-center gap-2">
