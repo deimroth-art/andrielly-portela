@@ -187,7 +187,9 @@ async function refreshAuthState() {
         .eq('id', session.user.id)
         .single();
 
-    console.log('Perfil carregado:', profile, 'Erro:', profileError);
+    if (profileError) {
+        console.warn('Erro ao carregar perfil:', profileError);
+    }
 
     currentUserProfile = profile || null;
 
@@ -212,10 +214,14 @@ async function refreshAuthState() {
     else if (currentUserProfile?.tipo_perfil === 'terapeuta') badgeTexto = 'Terapeuta';
 
     if (navLabel) navLabel.textContent = isAdm ? 'Painel ADM' : 'Minha Conta';
-    document.getElementById('logged-user-email').textContent = currentUserProfile?.nome
-        ? `${currentUserProfile.nome} (${session.user.email})`
-        : session.user.email;
-    document.getElementById('logged-user-role').textContent = badgeTexto;
+    const loggedEmailEl = document.getElementById('logged-user-email');
+    if (loggedEmailEl) {
+        loggedEmailEl.textContent = currentUserProfile?.nome
+            ? `${currentUserProfile.nome} (${session.user.email})`
+            : session.user.email;
+    }
+    const loggedRoleEl = document.getElementById('logged-user-role');
+    if (loggedRoleEl) loggedRoleEl.textContent = badgeTexto;
 
     const masterPanel = document.getElementById('master-reset-panel');
     if (masterPanel) masterPanel.classList.toggle('hidden', !isMaster);
@@ -374,6 +380,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function exitSystemToPublicSite() {
     document.getElementById('app-system-section')?.classList.add('hidden');
+    setPublicChromeVisible(true);
     if (typeof switchPage === 'function') {
         switchPage('curriculo');
     } else {
@@ -406,15 +413,16 @@ function switchSystemTab(tabName) {
         document.getElementById('sys-view-financeiro')?.classList.remove('hidden');
         loadFinanceiroData();
     } else if (tabName === 'clinicas') {
-    document.getElementById('sys-view-clinicas')?.classList.remove('hidden');
-    loadClinicasView();
-   } else {
+        document.getElementById('sys-view-clinicas')?.classList.remove('hidden');
+        loadClinicasView();
+    } else {
         const titles = {
             evolucao: 'Atendimento & Evolução Clínica',
             financeiro: 'Controle Financeiro',
             clinicas: 'Gestão de Clínicas Assinantes (SaaS)'
         };
-        document.getElementById('placeholder-title').textContent = titles[tabName] || 'Módulo';
+        const titleEl = document.getElementById('placeholder-title');
+        if (titleEl) titleEl.textContent = titles[tabName] || 'Módulo';
         document.getElementById('sys-view-placeholder')?.classList.remove('hidden');
     }
 }
@@ -542,9 +550,8 @@ async function loadClientSummary() {
    6. MOTOR DE MODALIDADES, SALDOS, JANELA HOMECARE E HISTÓRICO
    ========================================================================== */
 
-const MODALITIES = ['pilates', 'homecare', 'clinica'];
-const HOMECARE_TRAVEL_MS = 30 * 60 * 1000; // 30 min ida e 30 min volta
-const HOMECARE_SESSION_MS = 50 * 60 * 1000; // 50 min de atendimento
+const HOMECARE_TRAVEL_MS = 30 * 60 * 1000;
+const HOMECARE_SESSION_MS = 50 * 60 * 1000;
 
 function normalizeModality(mod) {
     const m = String(mod || '').trim().toLowerCase();
@@ -591,11 +598,6 @@ function isPastDateTime(dateObj) {
     return dateObj.getTime() < Date.now();
 }
 
-/**
- * Calcula a janela ocupada (em ms) de um atendimento:
- * - Se for Homecare: inicia 30 min antes (deslocamento ida) e termina 50 min (atendimento) + 30 min (deslocamento volta) = +80 min após início.
- * - Se for outra modalidade: dura duracao_minutos (padrão 50 min).
- */
 function getAppointmentOccupiedWindowMs(startMs, modalidade, duracaoMinutos = 50) {
     const mod = normalizeModality(modalidade);
     if (mod === 'homecare') {
@@ -611,6 +613,7 @@ function getAppointmentOccupiedWindowMs(startMs, modalidade, duracaoMinutos = 50
     };
 }
 
+// Verifica conflito apenas para o fisioterapeuta selecionado (therapistId)
 function findTherapistTimeConflict(existingApps, therapistId, candidateMod, candidateDate, candidateDurationMin = 50) {
     if (!therapistId) return null;
     const candStartMs = candidateDate.getTime();
@@ -629,7 +632,6 @@ function findTherapistTimeConflict(existingApps, therapistId, candidateMod, cand
         const exMod = normalizeModality(ap.modalidade);
         const exWin = getAppointmentOccupiedWindowMs(exStartMs, exMod, ap.duracao_minutos || 50);
 
-        // Conflito se qualquer uma das janelas se sobrepõe (incluindo -30 min ida e +50m+30m volta do Homecare)
         const overlaps = candWin.start < exWin.end && candWin.end > exWin.start;
         if (overlaps && (isCandidateHomecare || exMod === 'homecare')) {
             return new Date(exStartMs);
@@ -638,7 +640,7 @@ function findTherapistTimeConflict(existingApps, therapistId, candidateMod, cand
     return null;
 }
 
-async function recordNoShowInEvolution({ clientId, therapistId = null, appointmentId = null, dataHoraIso = null, modalidade = 'pilates' }) {
+async function recordNoShowInEvolution({ clientId, therapistId = null, dataHoraIso = null, modalidade = 'pilates' }) {
     if (!supabaseClient || !currentUserProfile?.clinica_id || !clientId) return;
     const cid = currentUserProfile.clinica_id;
     const dt = dataHoraIso ? new Date(dataHoraIso) : new Date();
@@ -658,8 +660,7 @@ async function recordNoShowInEvolution({ clientId, therapistId = null, appointme
         .limit(15);
 
     const alreadyRecorded = (existing || []).some((ev) =>
-        String(ev.descricao_clinica || '').includes(marker) ||
-        (appointmentId && ev.appointment_id === appointmentId && String(ev.descricao_clinica || '').includes('FALTA SEM AVISO'))
+        String(ev.descricao_clinica || '').includes(marker)
     );
 
     if (alreadyRecorded) return;
@@ -668,7 +669,6 @@ async function recordNoShowInEvolution({ clientId, therapistId = null, appointme
         clinica_id: cid,
         client_id: clientId,
         therapist_id: therapistId || null,
-        appointment_id: appointmentId || null,
         tipo_registro: 'evolucao',
         descricao_clinica: descricao,
         orientacoes_cliente: null
@@ -697,8 +697,6 @@ async function recordPlanContractInEvolution({ clientId, planName, qtdSessoes, m
     const { error } = await supabaseClient.from('evolutions').insert({
         clinica_id: cid,
         client_id: clientId,
-        therapist_id: null,
-        appointment_id: null,
         tipo_registro: 'avaliacao_inicial',
         descricao_clinica: descricao,
         orientacoes_cliente: null
@@ -1347,23 +1345,13 @@ async function handleSaveClient(event) {
     if (!editingClientId) {
         payload.ativo = true;
         payload.sessoes_pilates = 0;
-        payload.reposicoes_pilates = 0;
         payload.sessoes_homecare = 0;
-        payload.reposicoes_homecare = 0;
         payload.sessoes_clinica = 0;
-        payload.reposicoes_clinica = 0;
-        payload.sessoes_restantes = 0;
-        payload.creditos_reposicao = 0;
     } else if (pendingZeroClientData) {
         payload.plano_id = null;
         payload.sessoes_pilates = 0;
-        payload.reposicoes_pilates = 0;
         payload.sessoes_homecare = 0;
-        payload.reposicoes_homecare = 0;
         payload.sessoes_clinica = 0;
-        payload.reposicoes_clinica = 0;
-        payload.sessoes_restantes = 0;
-        payload.creditos_reposicao = 0;
     }
 
     if (cpf) payload.cpf = cpf;
@@ -1622,14 +1610,14 @@ async function loadPublicPosts() {
 
 
 /* ==========================================================================
-   9. MÓDULO DE AGENDA, REMARCAÇÃO EM BLOCO E CONTROLE DE SESSÕES
+   9. MÓDULO DE AGENDA, AGENDAMENTO EM BLOCO E CONTROLE DE SESSÕES
    ========================================================================== */
 
 let agendaStatusCache = {};
 let agendaClientesCache = [];
 let agendaScheduledByClientModCache = {};
 let agendaItemsCache = [];
-let agendaCalendarView = 'week'; // 'day' | 'week' | 'month'
+let agendaCalendarView = 'week';
 let agendaSelectedDate = new Date();
 
 function toDateInputValue(d) {
@@ -1773,7 +1761,7 @@ function renderAppointmentCardItem(item, isClienteRole, canManage) {
                 <span class="text-[11px] font-bold uppercase text-olive">${getModalityLabel(mod)} • ${item.status}</span>
                 <p class="font-bold text-oliveDark mt-0.5">${dataStr} às ${horaStr} — ${item.clients?.nome || 'Cliente'}</p>
                 <p class="text-xs text-inkMuted">
-                    Terapeuta: ${item.therapists?.nome || 'A definir'} • Saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
+                    Fisioterapeuta: ${item.therapists?.nome || 'A definir'} • Saldo disp.: ${saldoDisp} • Agendados: ${agendadosMod}
                     ${item.observacoes ? ' • ' + item.observacoes : ''}
                 </p>
             </div>
@@ -2053,7 +2041,7 @@ async function loadAgendaData() {
 
     const selTer = document.getElementById('ag-terapeuta-id');
     if (selTer) {
-        selTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
+        selTer.innerHTML = '<option value="">Selecionar fisioterapeuta...</option>' +
             (terapeutas || [])
                 .filter((t) => t.ativo !== false)
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
@@ -2061,7 +2049,7 @@ async function loadAgendaData() {
 
     const selLoteTer = document.getElementById('ag-lote-terapeuta-id');
     if (selLoteTer) {
-        selLoteTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
+        selLoteTer.innerHTML = '<option value="">Selecionar fisioterapeuta...</option>' +
             (terapeutas || [])
                 .filter((t) => t.ativo !== false)
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
@@ -2155,8 +2143,9 @@ async function getClientSchedulableCapacity(clientId, modalidade = null) {
     return getClientModalityBalance(client, mod);
 }
 
-async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pilates') {
-    if (!clientId) return;
+// Consome uma única vez a quantidade total inserida no lote para evitar superconsumo
+async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pilates', count = 1) {
+    if (!clientId || count <= 0) return;
     const mod = normalizeModality(modalidade);
 
     const { data: client, error } = await supabaseClient
@@ -2168,7 +2157,7 @@ async function consumeSessionOrReplacementOnSchedule(clientId, modalidade = 'pil
     if (error || !client) return;
 
     const saldoAtual = getClientModalityBalance(client, mod);
-    const novoSaldo = Math.max(0, saldoAtual - 1);
+    const novoSaldo = Math.max(0, saldoAtual - Number(count));
 
     await supabaseClient
         .from('clients')
@@ -2196,7 +2185,7 @@ async function scheduleBatchForClient({
         return { ok: false, message: 'Busque e selecione um paciente na caixa superior antes de aplicar em bloco.' };
     }
     if (!therapistId || !startDateStr || !timeStr || weekdays.length === 0) {
-        return { ok: false, message: 'Preencha terapeuta, data inicial, horário e ao menos um dia da semana.' };
+        return { ok: false, message: 'Preencha fisioterapeuta, data inicial, horário e ao menos um dia da semana.' };
     }
 
     const [y, m, d] = startDateStr.split('-').map(Number);
@@ -2298,13 +2287,11 @@ async function scheduleBatchForClient({
     }
 
     const qtdInserida = (insertedApps && insertedApps.length) || toInsert.length;
-    for (let i = 0; i < qtdInserida; i++) {
-        await consumeSessionOrReplacementOnSchedule(clientId, mod);
-    }
+    await consumeSessionOrReplacementOnSchedule(clientId, mod, qtdInserida);
 
     let msg = `${qtdInserida} sessão(ões) de ${getModalityLabel(mod)} agendada(s) em bloco com sucesso.`;
     if (blockedHomecareWindow.length > 0) {
-        msg += `\nBloqueado por janela Homecare (-30m / +50m atendimento + 30m retorno): ${blockedHomecareWindow.join(', ')}.`;
+        msg += `\nBloqueado para este fisioterapeuta por janela Homecare (-30m / +50m atendimento + 30m retorno): ${blockedHomecareWindow.join(', ')}.`;
     }
     if (blockedModality.length > 0) {
         msg += `\nBloqueado por modalidade incompatível: ${blockedModality.join(', ')}.`;
@@ -2351,7 +2338,8 @@ async function handleAgendaBatchSchedule(event) {
     }
 
     if (result.ok) {
-        document.getElementById('ag-lote-qtd').value = '';
+        const loteQtdEl = document.getElementById('ag-lote-qtd');
+        if (loteQtdEl) loteQtdEl.value = '';
         document.querySelectorAll('input[name="ag-lote-dias"]').forEach((cb) => { cb.checked = false; });
         updateAgendaSelectedPatientCard();
     }
@@ -2404,7 +2392,7 @@ async function handleSaveAppointment(event) {
         if (conflictDt) {
             const conflitoStr = conflictDt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
             if (feedback) {
-                feedback.textContent = `Conflito de horário/janela Homecare (-30 min ida / +50 min atendimento + 30 min retorno): o terapeuta já possui atendimento às ${conflitoStr}.`;
+                feedback.textContent = `Conflito para este fisioterapeuta (janela Homecare -30m / +50m atendimento + 30m retorno): já existe atendimento às ${conflitoStr}.`;
                 feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
                 feedback.classList.remove('hidden');
             }
@@ -2424,7 +2412,7 @@ async function handleSaveAppointment(event) {
         }
     }
 
-    const { data: insertedApp, error } = await supabaseClient
+    const { error } = await supabaseClient
         .from('appointments')
         .insert({
             clinica_id: currentUserProfile.clinica_id,
@@ -2435,9 +2423,7 @@ async function handleSaveAppointment(event) {
             duracao_minutos: durMin,
             status,
             observacoes: document.getElementById('ag-obs').value.trim() || null
-        })
-        .select('id')
-        .single();
+        });
 
     if (error) {
         console.error('Erro ao salvar agendamento:', error);
@@ -2450,7 +2436,7 @@ async function handleSaveAppointment(event) {
     }
 
     if (status === 'agendado' || status === 'falta_sem_aviso') {
-        await consumeSessionOrReplacementOnSchedule(clientId, modalidade);
+        await consumeSessionOrReplacementOnSchedule(clientId, modalidade, 1);
     } else if (status === 'remarcado') {
         await adjustClientSessionBalance(clientId, 'agendado', 'remarcado', modalidade);
     }
@@ -2459,7 +2445,6 @@ async function handleSaveAppointment(event) {
         await recordNoShowInEvolution({
             clientId,
             therapistId,
-            appointmentId: insertedApp?.id || null,
             dataHoraIso: inicioIso,
             modalidade
         });
@@ -2518,7 +2503,6 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
         await recordNoShowInEvolution({
             clientId: effectiveClientId,
             therapistId: row.therapist_id || cached.therapistId || null,
-            appointmentId: row.id || id,
             dataHoraIso: row.data_hora || cached.dataHora || null,
             modalidade: effectiveMod
         });
@@ -2526,7 +2510,6 @@ async function updateAppointmentStatus(id, clientId, newStatus, modalidade = 'pi
 
     await loadAgendaData();
 }
-  
 
 
 /* ==========================================================================
@@ -2607,7 +2590,7 @@ async function loadEvolutionData() {
 
     const selTer = document.getElementById('evo-terapeuta-id');
     if (selTer) {
-        selTer.innerHTML = '<option value="">Selecionar terapeuta...</option>' +
+        selTer.innerHTML = '<option value="">Selecionar fisioterapeuta...</option>' +
             (terapeutas || [])
                 .filter((t) => t.ativo !== false)
                 .map((t) => `<option value="${t.id}">${t.nome}</option>`).join('');
@@ -2659,13 +2642,13 @@ async function selectEvolutionPatient(clientId) {
             .order('data_hora', { ascending: false }),
         supabaseClient
             .from('evolutions')
-            .select('id, tipo_registro, descricao_clinica, orientacoes_cliente, appointment_id, created_at, therapists(nome)')
+            .select('id, tipo_registro, descricao_clinica, orientacoes_cliente, created_at, therapists(nome)')
             .eq('clinica_id', cid)
             .eq('client_id', clientId)
             .order('created_at', { ascending: false })
     ]);
 
-const selApp = document.getElementById('evo-appointment-id');
+    const selApp = document.getElementById('evo-appointment-id');
     if (selApp) {
         const agendados = (apps || []).filter(
             (a) => String(a.status || '').toLowerCase() === 'agendado'
@@ -2705,7 +2688,7 @@ const selApp = document.getElementById('evo-appointment-id');
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-olive/15 text-oliveDark">${tipoTexto}</span>
                         <span class="text-xs font-semibold text-oliveDark">${dt}</span>
-                        ${ev.therapists?.nome ? `<span class="text-xs text-inkMuted">• Terapeuta: ${ev.therapists.nome}</span>` : ''}
+                        ${ev.therapists?.nome ? `<span class="text-xs text-inkMuted">• Fisioterapeuta: ${ev.therapists.nome}</span>` : ''}
                     </div>
                     <button type="button" onclick="deleteEvolutionItem('${ev.id}')" class="cursor-pointer px-2.5 py-1 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
                         Excluir
@@ -2737,7 +2720,6 @@ async function handleSaveEvolution(event) {
         clinica_id: currentUserProfile.clinica_id,
         client_id: currentEvolutionClientId,
         therapist_id: therapistId,
-        appointment_id: appointmentId,
         tipo_registro: tipoRegistro,
         descricao_clinica: descricaoClinica,
         orientacoes_cliente: orientacoesCliente
@@ -3262,7 +3244,7 @@ async function handleApplyPlanAndSchedule(event) {
                 .map((el) => Number(el.value));
 
             if (!therapistId || !dataInicio || !hora || diasSelecionados.length === 0) {
-                resumoLote += '\nAgendamento em lote não executado: preencha terapeuta, data inicial, horário e ao menos um dia da semana.';
+                resumoLote += '\nAgendamento em lote não executado: preencha fisioterapeuta, data inicial, horário e ao menos um dia da semana.';
             } else {
                 const batchResult = await scheduleBatchForClient({
                     clientId,
@@ -3284,7 +3266,8 @@ async function handleApplyPlanAndSchedule(event) {
 
         showUnifFeedback(`Plano aplicado! Saldo de ${getModalityLabel(targetMod)}: ${novoSaldoModSessoes} sessão(ões).${resumoLote}`);
         document.getElementById('form-plano-unificado')?.reset();
-        document.getElementById('unif-client-id').value = '';
+        const unifClientIdEl = document.getElementById('unif-client-id');
+        if (unifClientIdEl) unifClientIdEl.value = '';
         renderStandardPatientSummaryCard('unif-patient-summary-card', null);
         toggleUnifBatchFields();
         await loadFinanceiroData();
@@ -3355,11 +3338,7 @@ function resetSystemViewsState() {
     document.getElementById('form-cad-agenda')?.reset();
     const agCliId = document.getElementById('ag-cliente-id');
     if (agCliId) agCliId.value = '';
-    const agToggleLoteAtual =
-        document.getElementById('ag-lote-toggle') ||
-        document.getElementById('ag-toggle-lote') ||
-        agToggleLote;
-    if (agToggleLoteAtual) agToggleLoteAtual.checked = false;
+    if (agToggleLote) agToggleLote.checked = false;
     document.getElementById('ag-batch-fields')?.classList.add('hidden');
     document.getElementById('ag-feedback')?.classList.add('hidden');
     document.getElementById('ag-lote-feedback')?.classList.add('hidden');
@@ -3415,9 +3394,12 @@ function resetSystemViewsState() {
     renderStandardPatientSummaryCard('unif-patient-summary-card', null);
     document.getElementById('unif-batch-fields')?.classList.add('hidden');
 }
+
+
 /* ==========================================================================
    12. MÓDULO CLINICAS (GESTÃO DE SAAS)
    ========================================================================== */
+
 let clinicasSaasCache = [];
 
 function slugifyClinica(text) {
