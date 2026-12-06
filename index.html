@@ -1292,34 +1292,30 @@
                 </select>
             </div>
 
-            <div class="sm:col-span-2">
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">E-mail do ADM da Clínica *</label>
+                <input id="cli-saas-adm-email" type="email" required placeholder="adm@clinica.com.br"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive" />
+            </div>
+
+            <div>
                 <label class="block text-xs font-semibold text-oliveDark mb-1">URL do Logo (opcional)</label>
                 <input type="text" id="cli-saas-logo" placeholder="https://... ou img/logo.jpeg" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-                <label class="block text-xs font-bold text-oliveDark mb-1">E-mail do ADM da Clínica *</label>
-                <input id="cli-saas-adm-email" type="email" required placeholder="adm@clinica.com.br"
-                    class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
-            </div>
-            <div>
-                <label class="block text-xs font-bold text-oliveDark mb-1">Senha Inicial do ADM (opcional)</label>
-                <input id="cli-saas-adm-senha" type="password" minlength="6" placeholder="Opcional"
-                    class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
-            </div>
-        </div>
-
         <div id="cli-saas-feedback" class="hidden"></div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2.5 pt-1">
             <button type="submit" id="cli-saas-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                 <i class="fa-solid fa-floppy-disk mr-1"></i> Salvar Clínica
             </button>
+
+            <button type="button" id="cli-saas-send-link-btn" onclick="handleSendClinicaAdmPasswordLink()" class="cursor-pointer px-5 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
+                <i class="fa-solid fa-envelope-circle-check mr-1"></i> Enviar link de senha
+            </button>
         </div>
     </form>
-
     <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-3">
         <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Clínicas Cadastradas</h4>
         <div id="lista-clinicas" class="space-y-3 text-xs sm:text-sm">Carregando clínicas...</div>
