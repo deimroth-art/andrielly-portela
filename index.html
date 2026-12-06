@@ -1234,8 +1234,7 @@
             <i class="fa-solid fa-plus mr-1"></i> Nova Clínica
         </button>
     </div>
-
-    <form id="form-cad-clinica" onsubmit="handleSaveClinica(event)" class="hidden p-6 rounded-2xl bg-paper/85 border border-borderWarm space-y-4">
+<form id="form-cad-clinica" onsubmit="handleSaveClinica(event)" class="hidden p-6 rounded-2xl bg-paper/85 border border-borderWarm space-y-4">
         <input type="hidden" id="cli-saas-id">
         <div class="flex items-center justify-between">
             <h4 id="cli-saas-form-title" class="font-serif text-lg font-bold text-oliveDark">Cadastrar Clínica</h4>
@@ -1246,8 +1245,13 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
-                <label class="block text-xs font-semibold text-oliveDark mb-1">Nome da Clínica *</label>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Nome da Empresa / Clínica *</label>
                 <input type="text" id="cli-saas-nome" required placeholder="Ex.: Espaço Vida & Movimento" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">CNPJ</label>
+                <input type="text" id="cli-saas-cnpj" placeholder="00.000.000/0000-00" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
 
             <div>
@@ -1255,12 +1259,27 @@
                 <input type="text" id="cli-saas-slug" required placeholder="ex.: espaco-vida" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
 
+            <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Endereço da Empresa</label>
+                <input type="text" id="cli-saas-endereco" placeholder="Rua, número, bairro, cidade - UF" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+
             <div>
-                <label class="block text-xs font-semibold text-oliveDark mb-1">Plano SaaS</label>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Nome do Proprietário</label>
+                <input type="text" id="cli-saas-proprietario" placeholder="Nome completo do responsável" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Telefone de Contato</label>
+                <input type="tel" id="cli-saas-telefone" placeholder="(41) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-oliveDark mb-1">Porte / Modelo SaaS</label>
                 <select id="cli-saas-plano" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
-                    <option value="essencial">Essencial</option>
-                    <option value="profissional">Profissional</option>
-                    <option value="clinica_plus">Clínica Plus</option>
+                    <option value="autonomo">Autônomo</option>
+                    <option value="clinica">Clínica</option>
+                    <option value="expansao">Expansão</option>
                 </select>
             </div>
 
@@ -1278,18 +1297,20 @@
                 <input type="text" id="cli-saas-logo" placeholder="https://... ou img/logo.jpeg" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/90 border border-borderWarm text-sm focus:outline-none focus:border-olive">
             </div>
         </div>
-<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-  <div>
-    <label class="block text-xs font-bold text-oliveDark mb-1">E-mail do ADM da Clínica</label>
-    <input id="cli-saas-adm-email" type="email" required placeholder="adm@clinica.com.br"
-      class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
-  </div>
-  <div>
-    <label class="block text-xs font-bold text-oliveDark mb-1">Senha Inicial do ADM</label>
-    <input id="cli-saas-adm-senha" type="password" minlength="6" placeholder="Mín. 6 caracteres (ou deixe vazio p/ link)"
-      class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
-  </div>
-</div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+                <label class="block text-xs font-bold text-oliveDark mb-1">E-mail do ADM da Clínica *</label>
+                <input id="cli-saas-adm-email" type="email" required placeholder="adm@clinica.com.br"
+                    class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-oliveDark mb-1">Senha Inicial do ADM (opcional)</label>
+                <input id="cli-saas-adm-senha" type="password" minlength="6" placeholder="Opcional"
+                    class="w-full px-3.5 py-2 rounded-xl bg-paper border border-borderWarm text-xs text-oliveDark" />
+            </div>
+        </div>
+
         <div id="cli-saas-feedback" class="hidden"></div>
 
         <div class="flex items-center gap-2">
@@ -1331,33 +1352,33 @@
     <script src="js/main.js"></script>
 
     <!-- MODAL DE LOGIN & GESTÃO DE ACESSO (SUPABASE) -->
-    <div id="login-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-oliveDark/40 backdrop-blur-xs p-4" onclick="handleModalBackdropClick(event)">
+<div id="login-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-oliveDark/40 backdrop-blur-xs p-4" onclick="handleModalBackdropClick(event)">
         <div class="relative w-full max-w-md rounded-3xl bg-paper border border-borderWarm shadow-xl p-6 sm:p-8 text-inkMain transition-all" onclick="event.stopPropagation()">
             <button type="button" onclick="closeLoginModal()" aria-label="Fechar janela" class="cursor-pointer absolute top-5 right-5 w-9 h-9 rounded-full bg-cardLight/70 hover:bg-blush/80 text-oliveDark flex items-center justify-center transition-colors">
                 <i class="fa-solid fa-xmark"></i>
             </button>
 
-            <div id="auth-view-login" class="space-y-5">
+            <div class="space-y-5">
                 <div>
                     <span class="text-[11px] font-bold uppercase tracking-widest text-olive">Acesso Exclusivo</span>
                     <h2 class="font-serif text-2xl font-bold text-oliveDark mt-0.5">Entrar no Sistema</h2>
-                    <p class="text-xs text-inkMain/80 mt-1">Informe seu login e senha cadastrados.</p>
+                    <p class="text-xs text-inkMain/80 mt-1">Informe seu e-mail e senha cadastrados.</p>
                 </div>
 
                 <form id="login-form" onsubmit="handleSupabaseLogin(event)" class="space-y-4">
                     <div>
-                        <label for="login-email" class="block text-xs font-semibold text-oliveDark mb-1.5">E-mail ou Login *</label>
+                        <label for="login-email" class="block text-xs font-semibold text-oliveDark mb-1.5">E-mail *</label>
                         <input type="email" id="login-email" required placeholder="usuario@exemplo.com" class="w-full px-4 py-3 rounded-xl bg-cardLight/60 border border-borderWarm text-sm focus:outline-none focus:border-olive transition-colors">
                     </div>
 
                     <div>
-                        <div class="flex items-center justify-between mb-1.5">
-                            <label for="login-password" class="block text-xs font-semibold text-oliveDark">Senha *</label>
-                            <button type="button" onclick="toggleAuthView('recovery')" class="cursor-pointer text-[11px] font-semibold text-olive hover:text-oliveDark underline underline-offset-2">
+                        <label for="login-password" class="block text-xs font-semibold text-oliveDark mb-1.5">Senha *</label>
+                        <input type="password" id="login-password" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-cardLight/60 border border-borderWarm text-sm focus:outline-none focus:border-olive transition-colors">
+                        <div class="mt-1.5">
+                            <button type="button" onclick="handleRequestPasswordReset(event)" class="cursor-pointer text-xs font-semibold text-olive hover:text-oliveDark underline underline-offset-2">
                                 Esqueci minha senha
                             </button>
                         </div>
-                        <input type="password" id="login-password" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-cardLight/60 border border-borderWarm text-sm focus:outline-none focus:border-olive transition-colors">
                     </div>
 
                     <div id="login-feedback" class="hidden p-3.5 rounded-2xl text-xs font-medium"></div>
@@ -1367,70 +1388,6 @@
                         <span>Entrar</span>
                     </button>
                 </form>
-            </div>
-
-            <div id="auth-view-recovery" class="hidden space-y-5">
-                <div>
-                    <span class="text-[11px] font-bold uppercase tracking-widest text-olive">Política de Segurança</span>
-                    <h2 class="font-serif text-2xl font-bold text-oliveDark mt-0.5">Recuperação de Senha</h2>
-                </div>
-
-                <div class="p-4 rounded-2xl bg-blush/50 border border-petal/80 text-xs sm:text-sm text-inkMain/90 leading-relaxed space-y-2">
-                    <p class="font-semibold text-oliveDark flex items-center gap-2">
-                        <i class="fa-solid fa-shield-halved text-olive"></i>
-                        Redefinição controlada pelo Administrador
-                    </p>
-                    <p>
-                        Por segurança, a redefinição de senhas é realizada exclusivamente pelo <strong>usuário Master</strong> do sistema. Entre em contato com a administração para solicitar uma nova senha provisória.
-                    </p>
-                </div>
-
-                <button type="button" onclick="toggleAuthView('login')" class="cursor-pointer w-full py-3 rounded-xl bg-cardLight/80 hover:bg-blush/70 border border-borderWarm text-oliveDark text-xs sm:text-sm font-semibold transition-all">
-                    <i class="fa-solid fa-arrow-left mr-1.5"></i> Voltar para o Login
-                </button>
-            </div>
-
-            <div id="auth-view-account" class="hidden space-y-5">
-                <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-cardLight/60 border border-borderWarm">
-                    <div class="w-10 h-10 rounded-full bg-olive/15 text-oliveDark flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-user-check"></i>
-                    </div>
-                    <div class="min-w-0">
-                        <p id="logged-user-email" class="text-xs sm:text-sm font-bold text-oliveDark truncate"></p>
-                        <span id="logged-user-role" class="inline-block mt-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-olive/15 text-oliveDark"></span>
-                    </div>
-                </div>
-
-                <div id="master-reset-panel" class="hidden space-y-3 pt-2 border-t border-borderWarm">
-                    <div>
-                        <span class="text-[11px] font-bold uppercase tracking-widest text-olive">Privilégio Master</span>
-                        <h3 class="font-serif text-lg font-bold text-oliveDark">Redefinir Senha de Usuário</h3>
-                    </div>
-
-                    <form id="master-reset-form" onsubmit="handleMasterPasswordReset(event)" class="space-y-3">
-                        <div>
-                            <label for="target-user-email" class="block text-xs font-semibold text-oliveDark mb-1">E-mail do Usuário *</label>
-                            <input type="email" id="target-user-email" required placeholder="usuario@exemplo.com" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/60 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
-                        </div>
-                        <div>
-                            <label for="target-new-password" class="block text-xs font-semibold text-oliveDark mb-1">Nova Senha (mín. 6 caracteres) *</label>
-                            <input type="password" id="target-new-password" minlength="6" required placeholder="Nova senha" class="w-full px-3.5 py-2.5 rounded-xl bg-cardLight/60 border border-borderWarm text-xs sm:text-sm focus:outline-none focus:border-olive">
-                        </div>
-
-                        <div id="master-feedback" class="hidden p-3 rounded-xl text-xs font-medium"></div>
-
-                        <button type="submit" id="master-reset-btn" class="cursor-pointer w-full py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition-all">
-                            Salvar Nova Senha
-                        </button>
-                    </form>
-                </div>
-                <button type="button" onclick="enterSystemDashboard()" class="cursor-pointer w-full py-3 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-table-columns"></i>
-                    <span>Abrir Painel do Sistema</span>
-                </button>
-                <button type="button" onclick="handleSupabaseLogout()" class="cursor-pointer w-full py-3 rounded-xl bg-blush/70 hover:bg-blush text-oliveDark border border-petal text-xs sm:text-sm font-semibold transition-all">
-                    <i class="fa-solid fa-right-from-bracket mr-1.5"></i> Sair da Conta
-                </button>
             </div>
         </div>
     </div>
