@@ -3549,30 +3549,17 @@ function openClinicaForm(clinica = null) {
         if (titleEl) titleEl.textContent = `Editando Clínica: ${clinica.nome}`;
         document.getElementById('cli-saas-id').value = clinica.id;
         document.getElementById('cli-saas-nome').value = clinica.nome || '';
-        if (document.getElementById('cli-saas-cnpj')) {
-            document.getElementById('cli-saas-cnpj').value = clinica.cnpj || '';
-        }
+        document.getElementById('cli-saas-cnpj').value = clinica.cnpj || '';
         document.getElementById('cli-saas-slug').value = clinica.slug || '';
-        if (document.getElementById('cli-saas-endereco')) {
-            document.getElementById('cli-saas-endereco').value = clinica.endereco || '';
-        }
-        if (document.getElementById('cli-saas-proprietario')) {
-            document.getElementById('cli-saas-proprietario').value = clinica.nome_proprietario || '';
-        }
-        if (document.getElementById('cli-saas-telefone')) {
-            document.getElementById('cli-saas-telefone').value = clinica.telefone || '';
-        }
+        document.getElementById('cli-saas-endereco').value = clinica.endereco || '';
+        document.getElementById('cli-saas-proprietario').value = clinica.nome_proprietario || '';
+        document.getElementById('cli-saas-telefone').value = clinica.telefone || '';
         document.getElementById('cli-saas-plano').value = validPlanos.includes(clinica.plano_saas)
             ? clinica.plano_saas
             : 'autonomo';
         document.getElementById('cli-saas-status').value = clinica.status_assinatura || 'ativa';
         document.getElementById('cli-saas-logo').value = clinica.logo_url || '';
-        if (document.getElementById('cli-saas-adm-email')) {
-            document.getElementById('cli-saas-adm-email').value = clinica.email_adm || '';
-        }
-        if (document.getElementById('cli-saas-adm-senha')) {
-            document.getElementById('cli-saas-adm-senha').value = '';
-        }
+        document.getElementById('cli-saas-adm-email').value = clinica.email_adm || '';
     } else {
         if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
         form.reset();
@@ -3583,12 +3570,16 @@ function openClinicaForm(clinica = null) {
 }
 
 function closeClinicaForm() {
-    document.getElementById('form-cad-clinica')?.classList.add('hidden');
-}
-
-function editClinicaSaas(id) {
-    const cli = clinicasSaasCache.find((c) => c.id === id);
-    if (cli) openClinicaForm(cli);
+    const form = document.getElementById('form-cad-clinica');
+    const titleEl = document.getElementById('cli-saas-form-title');
+    if (form) {
+        form.reset();
+        form.classList.add('hidden');
+    }
+    const idInput = document.getElementById('cli-saas-id');
+    if (idInput) idInput.value = '';
+    if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
+    document.getElementById('cli-saas-feedback')?.classList.add('hidden');
 }
 
 async function toggleClinicaAssinatura(id, currentStatus) {
@@ -3606,6 +3597,8 @@ async function toggleClinicaAssinatura(id, currentStatus) {
     await loadClinicasView();
 }
 async function loadClinicasView() {
+    closeClinicaForm();
+
     const listEl = document.getElementById('lista-clinicas');
     if (!listEl || !supabaseClient) return;
 
@@ -3648,7 +3641,12 @@ async function loadClinicasView() {
                     </p>
                     ${c.endereco ? `<p class="text-xs text-inkMuted">Endereço: ${c.endereco}</p>` : ''}
                 </div>
-                <div class="flex items-center gap-2 self-start sm:self-center">
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                    ${c.email_adm ? `
+                        <button type="button" onclick="sendClinicaAdmPasswordLinkById('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-olive/15 hover:bg-olive/25 text-oliveDark text-xs font-semibold transition">
+                            <i class="fa-solid fa-envelope mr-1"></i> Enviar link de senha
+                        </button>
+                    ` : ''}
                     <button type="button" onclick="editClinicaSaas('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
                         Editar
                     </button>
@@ -3660,7 +3658,6 @@ async function loadClinicasView() {
         `;
     }).join('');
 }
-
 
 async function handleSaveClinica(event) {
     event.preventDefault();
@@ -3681,7 +3678,6 @@ async function handleSaveClinica(event) {
     const statusAssinatura = document.getElementById('cli-saas-status')?.value || 'ativa';
     const logoUrl = document.getElementById('cli-saas-logo')?.value.trim() || null;
     const admEmail = document.getElementById('cli-saas-adm-email')?.value.trim().toLowerCase() || '';
-    const admSenha = document.getElementById('cli-saas-adm-senha')?.value || '';
 
     if (!nome || !slug) {
         showClinicaSaasFeedback('Informe o nome e o slug da clínica.', true);
@@ -3712,25 +3708,87 @@ async function handleSaveClinica(event) {
         return;
     }
 
-    let acessoMsg = '';
+    // Vincula perfil existente sem disparar e-mail automaticamente
     if (admEmail && savedClinica?.id) {
-        const resAcesso = await provisionSystemUserAccess({
-            email: admEmail,
-            nome: nomeProprietario || `ADM ${nome}`,
-            tipoPerfil: 'terapeuta',
-            isAdm: true,
-            clinicaId: savedClinica.id,
-            initialPassword: admSenha || null
-        });
-
-        if (resAcesso.ok) {
-            acessoMsg = resAcesso.mode === 'password_set'
-                ? ` Senha/acesso ADM configurado para ${admEmail}.`
-                : ` Link de redefinição de senha enviado para o e-mail cadastrado (${admEmail}).`;
-        }
+        await supabaseClient
+            .from('profiles')
+            .update({
+                nome: nomeProprietario || `ADM ${nome}`,
+                tipo_perfil: 'terapeuta',
+                is_adm: true,
+                clinica_id: savedClinica.id
+            })
+            .ilike('email', admEmail);
     }
 
-    showClinicaSaasFeedback((id ? 'Clínica atualizada com sucesso!' : 'Clínica cadastrada com sucesso!') + acessoMsg);
-    closeClinicaForm();
+    const msgSalvo = id
+        ? 'Dados da clínica atualizados com sucesso!'
+        : 'Clínica cadastrada com sucesso! Clique em "Enviar link de senha" quando desejar liberar o acesso do ADM.';
+
     await loadClinicasView();
+    showClinicaSaasFeedback(msgSalvo);
+}
+
+async function handleSendClinicaAdmPasswordLink() {
+    const email = (document.getElementById('cli-saas-adm-email')?.value || '').trim().toLowerCase();
+    const nome = (document.getElementById('cli-saas-nome')?.value || '').trim();
+    const nomeProprietario = (document.getElementById('cli-saas-proprietario')?.value || '').trim();
+    const clinicaId = document.getElementById('cli-saas-id')?.value || null;
+
+    if (!email) {
+        showClinicaSaasFeedback('Informe o e-mail do ADM da clínica antes de enviar o link.', true);
+        return;
+    }
+
+    await dispatchClinicaAdmPasswordLink({
+        email,
+        nome: nomeProprietario || (nome ? `ADM ${nome}` : 'ADM Clínica'),
+        clinicaId
+    });
+}
+async function sendClinicaAdmPasswordLinkById(clinicaId) {
+    const clinica = (clinicasSaasCache || []).find((c) => c.id === clinicaId);
+    if (!clinica?.email_adm) {
+        showClinicaSaasFeedback('Esta clínica ainda não possui um e-mail de ADM cadastrado.', true);
+        return;
+    }
+
+    await dispatchClinicaAdmPasswordLink({
+        email: clinica.email_adm.trim().toLowerCase(),
+        nome: clinica.nome_proprietario || `ADM ${clinica.nome}`,
+        clinicaId: clinica.id
+    });
+}
+
+async function dispatchClinicaAdmPasswordLink({ email, nome, clinicaId }) {
+    if (!supabaseClient || !email) return;
+
+    const btn = document.getElementById('cli-saas-send-link-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Enviando...';
+    }
+
+    const resAcesso = await provisionSystemUserAccess({
+        email,
+        nome,
+        tipoPerfil: 'terapeuta',
+        isAdm: true,
+        clinicaId,
+        initialPassword: null
+    });
+
+    if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-envelope-circle-check mr-1"></i> Enviar link de senha';
+    }
+
+    if (resAcesso?.ok) {
+        showClinicaSaasFeedback(`Link de definição/redefinição de senha enviado para ${email}.`);
+    } else {
+        showClinicaSaasFeedback(
+            resAcesso?.message || 'Não foi possível enviar o link. Verifique se o usuário já existe no Auth ou tente novamente mais tarde.',
+            true
+        );
+    }
 }
