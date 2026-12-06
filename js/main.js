@@ -165,7 +165,7 @@ function handleModalBackdropClick(event) {
 function toggleAuthView(view) {
     ['login', 'recovery', 'account'].forEach((name) => {
         const el = document.getElementById(`auth-view-${name}`);
-        if (el) el.classList.toggle('hidden', name !== view);
+        if (el) el.classList.toggle('hidden', name !== 'login');
     });
 }
 
@@ -177,7 +177,6 @@ async function refreshAuthState() {
     if (!session) {
         currentUserProfile = null;
         if (navLabel) navLabel.textContent = 'Área Restrita';
-        toggleAuthView('login');
         return;
     }
 
@@ -205,29 +204,84 @@ async function refreshAuthState() {
         }
     }
 
-    const isMaster = currentUserProfile?.is_master === true;
     const isAdm = currentUserProfile?.is_adm === true || currentUserProfile?.tipo_perfil === 'super_adm';
-
-    let badgeTexto = 'Cliente';
-    if (currentUserProfile?.tipo_perfil === 'super_adm') badgeTexto = 'Super ADM / Master';
-    else if (isAdm) badgeTexto = isMaster ? 'ADM Master' : 'Terapeuta ADM';
-    else if (currentUserProfile?.tipo_perfil === 'terapeuta') badgeTexto = 'Terapeuta';
-
     if (navLabel) navLabel.textContent = isAdm ? 'Painel ADM' : 'Minha Conta';
-    const loggedEmailEl = document.getElementById('logged-user-email');
-    if (loggedEmailEl) {
-        loggedEmailEl.textContent = currentUserProfile?.nome
-            ? `${currentUserProfile.nome} (${session.user.email})`
-            : session.user.email;
-    }
-    const loggedRoleEl = document.getElementById('logged-user-role');
-    if (loggedRoleEl) loggedRoleEl.textContent = badgeTexto;
-
-    const masterPanel = document.getElementById('master-reset-panel');
-    if (masterPanel) masterPanel.classList.toggle('hidden', !isMaster);
-
-    toggleAuthView('account');
 }
+
+async function handleSupabaseLogin(event) {
+    event.preventDefault();
+    if (!supabaseClient) return;
+
+    const email = document.getElementById('login-email').value.trim().toLowerCase();
+    const password = document.getElementById('login-password').value;
+    const btn = document.getElementById('login-submit-btn');
+    const feedback = document.getElementById('login-feedback');
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Verificando...</span>';
+    feedback.classList.add('hidden');
+
+    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>Entrar</span>';
+
+    if (error) {
+        feedback.textContent = 'E-mail ou senha inválidos. Verifique os dados e tente novamente.';
+        feedback.className = 'p-3.5 rounded-2xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
+        feedback.classList.remove('hidden');
+        return;
+    }
+
+    document.getElementById('login-form').reset();
+    await refreshAuthState();
+    await openSystemPanel();
+}
+
+async function handleRequestPasswordReset(event) {
+    if (event) event.preventDefault();
+    if (!supabaseClient) return;
+
+    const emailInput = document.getElementById('login-email');
+    const feedback = document.getElementById('login-feedback');
+    const email = (emailInput?.value || '').trim().toLowerCase();
+
+    // Regra: se não tiver preenchido, não faz nada
+    if (!email) return;
+
+    // Regra: confere se existe na base; se não existir, não faz nada
+    const { data: existingProfile } = await supabaseClient
+        .from('profiles')
+        .select('email')
+        .ilike('email', email)
+        .limit(1)
+        .maybeSingle();
+
+    if (!existingProfile?.email) return;
+
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+
+    if (error || !feedback) return;
+
+    feedback.textContent = `Link de redefinição de senha enviado para o e-mail cadastrado (${email}).`;
+    feedback.className = 'p-3.5 rounded-2xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
+    feedback.classList.remove('hidden');
+}
+
+async function purgeExpiredPostsInDb() {
+    if (!supabaseClient) return;
+    try {
+        await supabaseClient
+            .from('posts')
+            .delete()
+            .not('expires_at', 'is', null)
+            .lte('expires_at', new Date().toISOString());
+    } catch (err) {
+        console.warn('Não foi possível limpar posts expirados:', err);
+    }
+}
+
 
 async function handleAccessPanelClick() {
     if (!currentUserProfile && supabaseClient) {
@@ -291,35 +345,6 @@ async function handleSystemLogout() {
     currentUserProfile = null;
     setPublicChromeVisible(true);
     window.location.reload();
-}
-
-async function handleSupabaseLogin(event) {
-    event.preventDefault();
-    if (!supabaseClient) return;
-
-    const email = document.getElementById('login-email').value.trim();
-    const password = document.getElementById('login-password').value;
-    const btn = document.getElementById('login-submit-btn');
-    const feedback = document.getElementById('login-feedback');
-
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Verificando...</span>';
-    feedback.classList.add('hidden');
-
-    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>Entrar</span>';
-
-    if (error) {
-        feedback.textContent = 'Login ou senha inválidos. Verifique os dados e tente novamente.';
-        feedback.className = 'p-3.5 rounded-2xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
-        feedback.classList.remove('hidden');
-        return;
-    }
-
-    document.getElementById('login-form').reset();
-    await refreshAuthState();
 }
 
 async function handleMasterPasswordReset(event) {
@@ -1443,6 +1468,8 @@ async function loadAdminPosts() {
     const listEl = document.getElementById('admin-posts-list');
     if (!listEl || !supabaseClient) return;
 
+    await purgeExpiredPostsInDb();
+
     let query = supabaseClient
         .from('posts')
         .select('id, clinica_id, rede_social, titulo, url_post, created_at, expires_at')
@@ -1455,7 +1482,6 @@ async function loadAdminPosts() {
     const { data: posts, error } = await query;
 
     if (error) {
-        console.error('Erro ao carregar posts no admin:', error);
         listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar posts: ${error.message}</p>`;
         return;
     }
@@ -1527,10 +1553,11 @@ function buildSocialEmbedUrl(rede, rawUrl) {
     }
     return null;
 }
-
 async function loadPublicPosts() {
     const container = document.getElementById('blog-posts-container');
     if (!container || !supabaseClient) return;
+
+    await purgeExpiredPostsInDb();
 
     const { data: posts, error } = await supabaseClient
         .from('posts')
@@ -3508,50 +3535,12 @@ async function sendUserAccessEmail({ email, nome = null, tipoPerfil = 'cliente',
     return ` E-mail de acesso enviado para ${String(email).trim().toLowerCase()}.`;
 }
 
-/* Fluxo revisado de "Redefinir senha" */
-async function handleRequestPasswordReset(event) {
-    if (event) event.preventDefault();
-    if (!supabaseClient) return;
-
-    const emailInput =
-        document.getElementById('recovery-email') ||
-        document.getElementById('login-email');
-    const feedback =
-        document.getElementById('recovery-feedback') ||
-        document.getElementById('login-feedback');
-
-    const email = (emailInput?.value || '').trim().toLowerCase();
-    if (!email) {
-        if (feedback) {
-            feedback.textContent = 'Informe o e-mail cadastrado para receber o link de redefinição de senha.';
-            feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
-            feedback.classList.remove('hidden');
-        }
-        return;
-    }
-
-    const redirectTo = `${window.location.origin}${window.location.pathname}`;
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
-
-    if (!feedback) return;
-
-    if (error) {
-        feedback.textContent = 'Não foi possível enviar o link de redefinição: ' + error.message;
-        feedback.className = 'p-3 rounded-xl bg-blush/80 border border-petal text-oliveDark text-xs font-medium';
-    } else {
-        feedback.textContent = 'Link de redefinição de senha enviado para ' + email + '.';
-        feedback.className = 'p-3 rounded-xl bg-olive/15 border border-olive/30 text-oliveDark text-xs font-medium';
-        if (emailInput && emailInput.id === 'recovery-email') {
-            emailInput.value = '';
-        }
-    }
-    feedback.classList.remove('hidden');
-}
-
 function openClinicaForm(clinica = null) {
     const form = document.getElementById('form-cad-clinica');
     const titleEl = document.getElementById('cli-saas-form-title');
     if (!form) return;
+
+    const validPlanos = ['autonomo', 'clinica', 'expansao'];
 
     document.getElementById('cli-saas-feedback')?.classList.add('hidden');
     form.classList.remove('hidden');
@@ -3560,8 +3549,22 @@ function openClinicaForm(clinica = null) {
         if (titleEl) titleEl.textContent = `Editando Clínica: ${clinica.nome}`;
         document.getElementById('cli-saas-id').value = clinica.id;
         document.getElementById('cli-saas-nome').value = clinica.nome || '';
+        if (document.getElementById('cli-saas-cnpj')) {
+            document.getElementById('cli-saas-cnpj').value = clinica.cnpj || '';
+        }
         document.getElementById('cli-saas-slug').value = clinica.slug || '';
-        document.getElementById('cli-saas-plano').value = clinica.plano_saas || 'essencial';
+        if (document.getElementById('cli-saas-endereco')) {
+            document.getElementById('cli-saas-endereco').value = clinica.endereco || '';
+        }
+        if (document.getElementById('cli-saas-proprietario')) {
+            document.getElementById('cli-saas-proprietario').value = clinica.nome_proprietario || '';
+        }
+        if (document.getElementById('cli-saas-telefone')) {
+            document.getElementById('cli-saas-telefone').value = clinica.telefone || '';
+        }
+        document.getElementById('cli-saas-plano').value = validPlanos.includes(clinica.plano_saas)
+            ? clinica.plano_saas
+            : 'autonomo';
         document.getElementById('cli-saas-status').value = clinica.status_assinatura || 'ativa';
         document.getElementById('cli-saas-logo').value = clinica.logo_url || '';
         if (document.getElementById('cli-saas-adm-email')) {
@@ -3574,6 +3577,7 @@ function openClinicaForm(clinica = null) {
         if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
         form.reset();
         document.getElementById('cli-saas-id').value = '';
+        document.getElementById('cli-saas-plano').value = 'autonomo';
         document.getElementById('cli-saas-status').value = 'ativa';
     }
 }
@@ -3601,14 +3605,13 @@ async function toggleClinicaAssinatura(id, currentStatus) {
     }
     await loadClinicasView();
 }
-
 async function loadClinicasView() {
     const listEl = document.getElementById('lista-clinicas');
     if (!listEl || !supabaseClient) return;
 
     const { data, error } = await supabaseClient
         .from('clinicas')
-        .select('id, nome, slug, logo_url, plano_saas, status_assinatura, email_adm, created_at')
+        .select('id, nome, cnpj, endereco, nome_proprietario, telefone, slug, logo_url, plano_saas, status_assinatura, email_adm, created_at')
         .order('nome', { ascending: true });
 
     if (error) {
@@ -3633,13 +3636,17 @@ async function loadClinicasView() {
                             ${c.status_assinatura || 'ativa'}
                         </span>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-paper border border-borderWarm text-oliveDark">
-                            Plano: ${c.plano_saas || 'padrão'}
+                            Modelo: ${c.plano_saas || 'autonomo'}
                         </span>
                     </div>
                     <p class="text-xs text-inkMuted">
                         Slug: <span class="font-mono">${c.slug || '-'}</span>
+                        ${c.cnpj ? ` • CNPJ: ${c.cnpj}` : ''}
+                        ${c.nome_proprietario ? ` • Proprietário: ${c.nome_proprietario}` : ''}
+                        ${c.telefone ? ` • Tel: ${c.telefone}` : ''}
                         ${c.email_adm ? ` • ADM: ${c.email_adm}` : ''}
                     </p>
+                    ${c.endereco ? `<p class="text-xs text-inkMuted">Endereço: ${c.endereco}</p>` : ''}
                 </div>
                 <div class="flex items-center gap-2 self-start sm:self-center">
                     <button type="button" onclick="editClinicaSaas('${c.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
@@ -3654,15 +3661,23 @@ async function loadClinicasView() {
     }).join('');
 }
 
+
 async function handleSaveClinica(event) {
     event.preventDefault();
     if (!supabaseClient) return;
 
+    const validPlanos = ['autonomo', 'clinica', 'expansao'];
+
     const id = document.getElementById('cli-saas-id')?.value;
     const nome = document.getElementById('cli-saas-nome')?.value.trim();
+    const cnpj = document.getElementById('cli-saas-cnpj')?.value.trim() || null;
     const rawSlug = document.getElementById('cli-saas-slug')?.value.trim();
     const slug = slugifyClinica(rawSlug || nome);
-    const planoSaas = document.getElementById('cli-saas-plano')?.value || null;
+    const endereco = document.getElementById('cli-saas-endereco')?.value.trim() || null;
+    const nomeProprietario = document.getElementById('cli-saas-proprietario')?.value.trim() || null;
+    const telefone = document.getElementById('cli-saas-telefone')?.value.trim() || null;
+    const planoRaw = (document.getElementById('cli-saas-plano')?.value || '').trim();
+    const planoSaas = validPlanos.includes(planoRaw) ? planoRaw : 'autonomo';
     const statusAssinatura = document.getElementById('cli-saas-status')?.value || 'ativa';
     const logoUrl = document.getElementById('cli-saas-logo')?.value.trim() || null;
     const admEmail = document.getElementById('cli-saas-adm-email')?.value.trim().toLowerCase() || '';
@@ -3675,7 +3690,11 @@ async function handleSaveClinica(event) {
 
     const payload = {
         nome,
+        cnpj,
         slug,
+        endereco,
+        nome_proprietario: nomeProprietario,
+        telefone,
         plano_saas: planoSaas,
         status_assinatura: statusAssinatura,
         logo_url: logoUrl
@@ -3697,7 +3716,7 @@ async function handleSaveClinica(event) {
     if (admEmail && savedClinica?.id) {
         const resAcesso = await provisionSystemUserAccess({
             email: admEmail,
-            nome: `ADM ${nome}`,
+            nome: nomeProprietario || `ADM ${nome}`,
             tipoPerfil: 'terapeuta',
             isAdm: true,
             clinicaId: savedClinica.id,
@@ -3707,7 +3726,7 @@ async function handleSaveClinica(event) {
         if (resAcesso.ok) {
             acessoMsg = resAcesso.mode === 'password_set'
                 ? ` Senha/acesso ADM configurado para ${admEmail}.`
-                : ` E-mail de acesso/redefinição enviado para ${admEmail}.`;
+                : ` Link de redefinição de senha enviado para o e-mail cadastrado (${admEmail}).`;
         }
     }
 
