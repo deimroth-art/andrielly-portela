@@ -930,6 +930,14 @@ function zeroClientBalancesInForm() {
     showCadastroFeedback('cli-feedback', 'Saldos e plano marcados para zerar na tela. Clique em "Atualizar Cliente" para salvar.');
 }
 
+function setCadastroLinkButtonVisible(role, isVisible) {
+    const boxId = role === 'terapeuta' ? 'ter-edit-link-box' : 'cli-edit-link-box';
+    const fbId = role === 'terapeuta' ? 'ter-link-feedback' : 'cli-link-feedback';
+    document.getElementById(boxId)?.classList.toggle('hidden', !isVisible);
+    const fb = document.getElementById(fbId);
+    if (fb && !isVisible) fb.textContent = '';
+}
+
 function cancelCadastroEdit(type) {
     if (type === 'client') {
         editingClientId = null;
@@ -941,6 +949,7 @@ function cancelCadastroEdit(type) {
         const submitBtn = document.getElementById('cli-submit-btn');
         if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Salvar Cliente';
         document.getElementById('cli-cancel-edit-btn')?.classList.add('hidden');
+        setCadastroLinkButtonVisible('cliente', false);
         renderClientEditBalancesBox(null, false);
     } else if (type === 'therapist') {
         editingTherapistId = null;
@@ -950,9 +959,9 @@ function cancelCadastroEdit(type) {
         const submitBtn = document.getElementById('ter-submit-btn');
         if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Salvar Terapeuta';
         document.getElementById('ter-cancel-edit-btn')?.classList.add('hidden');
+        setCadastroLinkButtonVisible('terapeuta', false);
     }
 }
-
 function startEditClient(clientId) {
     const cli = cachedClientes.find((c) => c.id === clientId);
     if (!cli) return;
@@ -975,6 +984,7 @@ function startEditClient(clientId) {
     const submitBtn = document.getElementById('cli-submit-btn');
     if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-1"></i> Atualizar Cliente';
     document.getElementById('cli-cancel-edit-btn')?.classList.remove('hidden');
+    setCadastroLinkButtonVisible('cliente', true);
 
     renderClientEditBalancesBox(cli, false);
     document.getElementById('form-cad-cliente')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -998,8 +1008,45 @@ function startEditTherapist(therapistId) {
     const submitBtn = document.getElementById('ter-submit-btn');
     if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-1"></i> Atualizar Terapeuta';
     document.getElementById('ter-cancel-edit-btn')?.classList.remove('hidden');
+    setCadastroLinkButtonVisible('terapeuta', true);
 
     document.getElementById('form-cad-terapeuta')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function handleSendCadastroUserPasswordLink(role) {
+    if (!supabaseClient) return;
+
+    const isTerapeuta = role === 'terapeuta';
+    if (isTerapeuta && !editingTherapistId) return;
+    if (!isTerapeuta && !editingClientId) return;
+
+    const email = (document.getElementById(isTerapeuta ? 'ter-email' : 'cli-email')?.value || '')
+        .trim()
+        .toLowerCase();
+    const nome = (document.getElementById(isTerapeuta ? 'ter-nome' : 'cli-nome')?.value || '').trim();
+    const isAdm = isTerapeuta ? Boolean(document.getElementById('ter-is-adm')?.checked) : false;
+    const feedbackEl = document.getElementById(isTerapeuta ? 'ter-link-feedback' : 'cli-link-feedback');
+
+    if (!email) {
+        if (feedbackEl) feedbackEl.textContent = 'Preencha e salve o e-mail antes de enviar o link.';
+        return;
+    }
+
+    if (feedbackEl) feedbackEl.textContent = 'Enviando link...';
+
+    const resAcesso = await provisionSystemUserAccess({
+        email,
+        nome: nome || (isTerapeuta ? 'Terapeuta' : 'Cliente'),
+        tipoPerfil: isTerapeuta ? 'terapeuta' : 'cliente',
+        isAdm,
+        clinicaId: currentUserProfile?.clinica_id || null,
+        initialPassword: null
+    });
+
+    if (feedbackEl) {
+        feedbackEl.textContent = resAcesso?.ok
+            ? `Link de senha enviado para ${email}.`
+            : (resAcesso?.message || 'Não foi possível enviar o link agora.');
+    }
 }
 
 async function toggleCadastroAtivo(table, id, currentAtivo) {
@@ -3420,6 +3467,8 @@ function resetSystemViewsState() {
     }
     renderStandardPatientSummaryCard('unif-patient-summary-card', null);
     document.getElementById('unif-batch-fields')?.classList.add('hidden');
+   document.getElementById('new-post-form')?.reset();
+   document.getElementById('post-feedback')?.classList.add('hidden');
 }
 
 
@@ -3535,9 +3584,19 @@ async function sendUserAccessEmail({ email, nome = null, tipoPerfil = 'cliente',
     return ` E-mail de acesso enviado para ${String(email).trim().toLowerCase()}.`;
 }
 
+function editClinicaSaas(clinicaId) {
+    const clinica = (clinicasSaasCache || []).find((c) => String(c.id) === String(clinicaId));
+    if (!clinica) {
+        showClinicaSaasFeedback('Não foi possível localizar os dados dessa clínica para edição.', true);
+        return;
+    }
+    openClinicaForm(clinica);
+}
+
 function openClinicaForm(clinica = null) {
     const form = document.getElementById('form-cad-clinica');
     const titleEl = document.getElementById('cli-saas-form-title');
+    const sendLinkBtn = document.getElementById('cli-saas-send-link-btn');
     if (!form) return;
 
     const validPlanos = ['autonomo', 'clinica', 'expansao'];
@@ -3560,18 +3619,21 @@ function openClinicaForm(clinica = null) {
         document.getElementById('cli-saas-status').value = clinica.status_assinatura || 'ativa';
         document.getElementById('cli-saas-logo').value = clinica.logo_url || '';
         document.getElementById('cli-saas-adm-email').value = clinica.email_adm || '';
+        sendLinkBtn?.classList.remove('hidden');
     } else {
         if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
         form.reset();
         document.getElementById('cli-saas-id').value = '';
         document.getElementById('cli-saas-plano').value = 'autonomo';
         document.getElementById('cli-saas-status').value = 'ativa';
+        sendLinkBtn?.classList.add('hidden');
     }
 }
 
 function closeClinicaForm() {
     const form = document.getElementById('form-cad-clinica');
     const titleEl = document.getElementById('cli-saas-form-title');
+    const sendLinkBtn = document.getElementById('cli-saas-send-link-btn');
     if (form) {
         form.reset();
         form.classList.add('hidden');
@@ -3579,6 +3641,7 @@ function closeClinicaForm() {
     const idInput = document.getElementById('cli-saas-id');
     if (idInput) idInput.value = '';
     if (titleEl) titleEl.textContent = 'Cadastrar Nova Clínica';
+    sendLinkBtn?.classList.add('hidden');
     document.getElementById('cli-saas-feedback')?.classList.add('hidden');
 }
 
