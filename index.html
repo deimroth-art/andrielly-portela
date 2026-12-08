@@ -598,6 +598,13 @@
                             <button type="button" id="cli-cancel-edit-btn" onclick="cancelCadastroEdit('client')" class="hidden cursor-pointer ml-2 px-4 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
                                 Cancelar Edição
                             </button>
+
+                            <div id="cli-edit-link-box" class="hidden flex flex-wrap items-center gap-2 pt-2">
+                                <button type="button" id="cli-send-link-btn" onclick="handleSendCadastroUserPasswordLink('cliente')" class="cursor-pointer px-4 py-2 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+                                    <i class="fa-solid fa-envelope-circle-check mr-1"></i> Enviar link de senha
+                                </button>
+                                    <span id="cli-link-feedback" class="text-xs font-medium text-oliveDark"></span>
+                            </div>
                         </form>
 
                         <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
@@ -678,7 +685,15 @@
                                 <button type="button" id="ter-cancel-edit-btn" onclick="cancelCadastroEdit('therapist')" class="hidden cursor-pointer ml-2 px-4 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
                                     Cancelar Edição
                                 </button>
+                            
                             </div>
+
+                            <div id="ter-edit-link-box" class="hidden flex flex-wrap items-center gap-2 pt-2">
+    <button type="button" id="ter-send-link-btn" onclick="handleSendCadastroUserPasswordLink('terapeuta')" class="cursor-pointer px-4 py-2 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs font-semibold transition">
+        <i class="fa-solid fa-envelope-circle-check mr-1"></i> Enviar link de senha
+    </button>
+    <span id="ter-link-feedback" class="text-xs font-medium text-oliveDark"></span>
+</div>
                         </form>
 
                         <div class="p-6 rounded-2xl bg-paper/80 border border-borderWarm space-y-4">
@@ -1310,8 +1325,7 @@
             <button type="submit" id="cli-saas-submit-btn" class="cursor-pointer px-6 py-2.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs sm:text-sm font-semibold transition">
                 <i class="fa-solid fa-floppy-disk mr-1"></i> Salvar Clínica
             </button>
-
-            <button type="button" id="cli-saas-send-link-btn" onclick="handleSendClinicaAdmPasswordLink()" class="cursor-pointer px-5 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
+            <button type="button" id="cli-saas-send-link-btn" onclick="handleSendClinicaAdmPasswordLink()" class="hidden cursor-pointer px-5 py-2.5 rounded-xl bg-paper hover:bg-blush/70 text-oliveDark border border-borderWarm text-xs sm:text-sm font-semibold transition">
                 <i class="fa-solid fa-envelope-circle-check mr-1"></i> Enviar link de senha
             </button>
         </div>
