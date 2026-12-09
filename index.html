@@ -1051,7 +1051,7 @@
 
                 <!-- SUBTELA 6: CONTROLE FINANCEIRO (FLUXO UNIFICADO + LANÇAMENTOS) -->
                 <div id="sys-view-financeiro" class="hidden space-y-6">
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div id="fin-summary-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                         <div class="p-4 rounded-2xl bg-paper/85 border border-borderWarm">
                             <span class="text-inkMuted block">A Receber (Pendente / Atrasado)</span>
                             <strong id="fin-stat-areceber" class="text-lg text-oliveDark">R$ 0,00</strong>
@@ -1063,6 +1063,23 @@
                         <div class="p-4 rounded-2xl bg-paper/85 border border-borderWarm">
                             <span class="text-inkMuted block">Lançamentos em Aberto / Atraso</span>
                             <strong id="fin-stat-abertos" class="text-lg text-oliveDark">0</strong>
+                        </div>
+                    </div>
+
+                    <!-- PORTAL FINANCEIRO DO CLIENTE: PLANO ATUAL E HISTÓRICO DE PLANOS -->
+                    <div id="fin-client-portal" class="hidden space-y-4">
+                        <div class="p-6 rounded-2xl bg-paper/85 border border-borderWarm space-y-2">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-olive">Meu Plano Atual</span>
+                            <div id="fin-client-current-plan" class="text-xs sm:text-sm text-inkMain">
+                                Carregando plano atual...
+                            </div>
+                        </div>
+
+                        <div class="p-6 rounded-2xl bg-paper/85 border border-borderWarm space-y-3">
+                            <h4 class="font-bold text-xs uppercase tracking-wider text-oliveDark">Histórico de Planos</h4>
+                            <div id="fin-client-plan-history" class="space-y-2 text-xs sm:text-sm text-inkMain">
+                                Carregando histórico de planos...
+                            </div>
                         </div>
                     </div>
 
