@@ -2861,11 +2861,25 @@ function canManageAgenda() {
 }
 
 function applyAgendaPermissionsForRole() {
+    const isCliente = currentUserProfile?.tipo_perfil === 'cliente';
     const formAgenda = document.getElementById('form-cad-agenda');
     const batchBox = document.getElementById('ag-batch-box');
+    const searchBox = document.getElementById('ag-cliente-search-box');
+    const searchInput = document.getElementById('ag-cliente-search');
+    const sugBox = document.getElementById('ag-cliente-suggestions');
     const canManage = canManageAgenda();
+
     if (formAgenda) formAgenda.classList.toggle('hidden', !canManage);
     if (batchBox) batchBox.classList.toggle('hidden', !canManage);
+
+    if (searchBox) searchBox.classList.toggle('hidden', isCliente);
+    if (isCliente) {
+        if (searchInput) searchInput.value = '';
+        if (sugBox) {
+            sugBox.innerHTML = '';
+            sugBox.classList.add('hidden');
+        }
+    }
 }
 
 function showFinanceiroFeedback(msg, isError = false) {
