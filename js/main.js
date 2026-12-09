@@ -2870,6 +2870,7 @@ function applyAgendaPermissionsForRole() {
     const formAgenda = document.getElementById('form-cad-agenda');
     const batchBox = document.getElementById('ag-batch-box');
     const searchBox = document.getElementById('ag-cliente-search-box');
+    const searchHint = document.getElementById('ag-patient-search-hint');
     const searchInput = document.getElementById('ag-cliente-search');
     const sugBox = document.getElementById('ag-cliente-suggestions');
     const canManage = canManageAgenda();
@@ -2878,6 +2879,7 @@ function applyAgendaPermissionsForRole() {
     if (batchBox) batchBox.classList.toggle('hidden', !canManage);
 
     if (searchBox) searchBox.classList.toggle('hidden', isCliente);
+    if (searchHint) searchHint.classList.toggle('hidden', isCliente);
     if (isCliente) {
         if (searchInput) searchInput.value = '';
         if (sugBox) {
@@ -3054,7 +3056,9 @@ function renderFinanceiroList() {
     if (!listEl) return;
 
     const isCliente = isClientPortalUser();
-    const statusFilter = document.getElementById('fin-filter-status')?.value || (isCliente ? 'all' : 'pendente');
+    const statusFilter = isCliente
+        ? 'pending_only'
+        : (document.getElementById('fin-filter-status')?.value || 'pendente');
     const rawQuery = isCliente ? '' : (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
 
@@ -3062,7 +3066,11 @@ function renderFinanceiroList() {
         if (isCliente && financeiroClientProfileRecord?.id && String(item.client_id) !== String(financeiroClientProfileRecord.id)) {
             return false;
         }
-        if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+        if (isCliente) {
+            if (isPaymentItemPaid(item)) return false;
+        } else if (statusFilter !== 'all' && item.status !== statusFilter) {
+            return false;
+        }
         if (!rawQuery) return true;
 
         const nome = (item.clients?.nome || '').toLowerCase();
@@ -3075,7 +3083,7 @@ function renderFinanceiroList() {
 
     if (filtered.length === 0) {
         listEl.innerHTML = isCliente
-            ? '<p class="text-xs text-inkMuted">Nenhuma cobrança vinculada ao seu cadastro para o filtro selecionado.</p>'
+            ? '<div class="p-4 rounded-2xl bg-cardLight/85 border border-borderWarm text-xs sm:text-sm text-inkMuted">Não há pagamentos pendentes.</div>'
             : '<p class="text-xs text-inkMuted">Nenhum lançamento financeiro encontrado para o filtro selecionado.</p>';
         return;
     }
@@ -3091,7 +3099,7 @@ function renderFinanceiroList() {
         const venc = item.data_vencimento ? new Date(item.data_vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-';
         const pag = item.data_pagamento ? new Date(item.data_pagamento + 'T00:00:00').toLocaleDateString('pt-BR') : null;
         const badgeTexto = isCliente
-            ? (isPago ? 'Pago' : 'Não pago')
+            ? 'Não pago'
             : (statusLabels[item.status] || item.status);
 
         return `
@@ -3138,16 +3146,21 @@ async function loadFinanceiroData() {
     const summaryGrid = document.getElementById('fin-summary-grid');
     const clientPortal = document.getElementById('fin-client-portal');
     const unifBox = document.getElementById('fin-plano-unificado-box');
-    const listSearchBox = document.getElementById('fin-list-search')?.parentElement;
+    const listHeading = document.getElementById('fin-list-heading');
     const statusSelect = document.getElementById('fin-filter-status');
+    const listSearchBox = document.getElementById('fin-list-search')?.parentElement;
 
     if (summaryGrid) summaryGrid.classList.toggle('hidden', isCliente);
     if (clientPortal) clientPortal.classList.toggle('hidden', !isCliente);
     if (unifBox) unifBox.classList.toggle('hidden', isCliente || !isAdminOrMaster());
+    if (listHeading) {
+        listHeading.textContent = isCliente ? 'Pagamentos Pendentes' : 'Lançamentos Financeiros';
+    }
+    if (statusSelect) statusSelect.classList.toggle('hidden', isCliente);
     if (listSearchBox) listSearchBox.classList.toggle('hidden', isCliente);
 
-    if (statusSelect && !statusSelect.dataset.initializedForRole) {
-        statusSelect.value = isCliente ? 'all' : 'pendente';
+    if (!isCliente && statusSelect && !statusSelect.dataset.initializedForRole) {
+        statusSelect.value = 'pendente';
         statusSelect.dataset.initializedForRole = 'true';
     }
 
@@ -3647,7 +3660,6 @@ function resetSystemViewsState() {
     document.getElementById('new-post-form')?.reset();
     document.getElementById('post-feedback')?.classList.add('hidden');
 }
-
 /* ==========================================================================
    12. MÓDULO CLINICAS (GESTÃO DE SAAS), ACESSOS E REDEFINIÇÃO DE SENHA
    ========================================================================== */
