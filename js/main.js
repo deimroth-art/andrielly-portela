@@ -2828,7 +2828,6 @@ async function deleteEvolutionItem(evolutionId) {
     }
 }
 
-
 /* ==========================================================================
    11. MÓDULO FINANCEIRO (`payments`) E FLUXO UNIFICADO DE PLANOS
    ========================================================================== */
@@ -2836,6 +2835,8 @@ async function deleteEvolutionItem(evolutionId) {
 let financeiroPatientsCache = [];
 let financeiroPlansCache = [];
 let financeiroPaymentsCache = [];
+let financeiroClientProfileRecord = null;
+let financeiroClientPlanHistory = [];
 
 function formatCurrencyBRL(value) {
     const num = Number(value || 0);
@@ -2850,6 +2851,10 @@ function isAdminOrMaster() {
     );
 }
 
+function isClientPortalUser() {
+    return currentUserProfile?.tipo_perfil === 'cliente';
+}
+
 function canManageAgenda() {
     const role = currentUserProfile?.tipo_perfil;
     return Boolean(
@@ -2861,7 +2866,7 @@ function canManageAgenda() {
 }
 
 function applyAgendaPermissionsForRole() {
-    const isCliente = currentUserProfile?.tipo_perfil === 'cliente';
+    const isCliente = isClientPortalUser();
     const formAgenda = document.getElementById('form-cad-agenda');
     const batchBox = document.getElementById('ag-batch-box');
     const searchBox = document.getElementById('ag-cliente-search-box');
@@ -2892,7 +2897,95 @@ function showFinanceiroFeedback(msg, isError = false) {
     el.classList.remove('hidden');
 }
 
+function isPaymentItemPaid(item) {
+    const st = String(item?.status || '').toLowerCase();
+    return st === 'pago' || st === 'paid' || st === 'received' || st === 'recebido';
+}
+
+// Gancho preparado para futura integração de geração de QR Code / código Pix copia-e-cola
+function preparePixPaymentRoute(paymentId) {
+    const item = (financeiroPaymentsCache || []).find((p) => String(p.id) === String(paymentId));
+    if (!item) return;
+
+    const pixContext = {
+        paymentId: item.id,
+        clientId: item.client_id,
+        planId: item.plan_id || null,
+        amount: Number(item.valor || 0),
+        dueDate: item.data_vencimento || null,
+        description: item.descricao || 'Cobrança de Plano',
+        // Futura integração Pix: preencher qrCodePayload e pixCopiaECola via backend/gateway
+        qrCodePayload: null,
+        pixCopiaECola: null
+    };
+
+    window.__PENDING_PIX_CHARGE__ = pixContext;
+    console.info('[PIX_ROUTE_READY]', pixContext);
+
+    alert(
+        `Cobrança em aberto (${formatCurrencyBRL(pixContext.amount)}) encaminhada para geração de QR Code / Código Pix.`
+    );
+}
+
+function renderClientPlanPortal() {
+    const currentEl = document.getElementById('fin-client-current-plan');
+    const historyEl = document.getElementById('fin-client-plan-history');
+    if (!currentEl || !historyEl) return;
+
+    const client = financeiroClientProfileRecord;
+    const balances = getClientAllBalances(client);
+    const currentPlanName = client?.plans?.nome || (client?.plano_id ? 'Plano Vinculado' : 'Nenhum plano ativo');
+    const currentModality = client?.plans?.modalidade
+        ? getModalityLabel(client.plans.modalidade)
+        : null;
+
+    currentEl.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+                <p class="font-bold text-oliveDark text-base">${currentPlanName}</p>
+                <p class="text-xs text-inkMuted mt-0.5">
+                    ${currentModality ? `Modalidade: ${currentModality} • ` : ''}
+                    Saldos disponíveis — Pilates: <strong>${balances.pilates}</strong> • Homecare: <strong>${balances.homecare}</strong> • Clínico: <strong>${balances.clinica}</strong>
+                </p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${client?.plano_id ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'} self-start sm:self-center">
+                ${client?.plano_id ? 'Plano Atual' : 'Sem Plano'}
+            </span>
+        </div>
+    `;
+
+    if (!financeiroClientPlanHistory || financeiroClientPlanHistory.length === 0) {
+        historyEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum histórico de planos registrado para a sua conta.</p>';
+        return;
+    }
+
+    historyEl.innerHTML = financeiroClientPlanHistory.map((h) => {
+        const dtLabel = h.data_vencimento
+            ? new Date(h.data_vencimento + 'T00:00:00').toLocaleDateString('pt-BR')
+            : (h.created_at ? new Date(h.created_at).toLocaleDateString('pt-BR') : '-');
+        const pago = isPaymentItemPaid(h);
+        return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-cardLight/80 border border-borderWarm">
+                <div>
+                    <p class="font-bold text-oliveDark">${h.plans?.nome || h.descricao || 'Plano'}</p>
+                    <p class="text-xs text-inkMuted">${h.descricao || ''} • Referência/Venc.: ${dtLabel} • ${formatCurrencyBRL(h.valor)}</p>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${pago ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'} self-start sm:self-center">
+                    ${pago ? 'Pago' : 'Não pago'}
+                </span>
+            </div>
+        `;
+    }).join('');
+}
+
 function updateFinanceiroSummary(payments) {
+    const summaryGrid = document.getElementById('fin-summary-grid');
+    if (isClientPortalUser()) {
+        if (summaryGrid) summaryGrid.classList.add('hidden');
+        return;
+    }
+    if (summaryGrid) summaryGrid.classList.remove('hidden');
+
     const list = payments || [];
     let aReceber = 0;
     let recebido = 0;
@@ -2900,7 +2993,7 @@ function updateFinanceiroSummary(payments) {
 
     list.forEach((item) => {
         const valor = Number(item.valor || 0);
-        if (item.status === 'pago') {
+        if (isPaymentItemPaid(item)) {
             recebido += valor;
         } else {
             aReceber += valor;
@@ -2914,6 +3007,11 @@ function updateFinanceiroSummary(payments) {
 }
 
 function onFinanceiroListSearchInput() {
+    if (isClientPortalUser()) {
+        renderFinanceiroList();
+        return;
+    }
+
     const sugBox = document.getElementById('fin-list-suggestions');
     const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
@@ -2955,11 +3053,15 @@ function renderFinanceiroList() {
     const listEl = document.getElementById('lista-financeiro');
     if (!listEl) return;
 
-    const statusFilter = document.getElementById('fin-filter-status')?.value || 'pendente';
-    const rawQuery = (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
+    const isCliente = isClientPortalUser();
+    const statusFilter = document.getElementById('fin-filter-status')?.value || (isCliente ? 'all' : 'pendente');
+    const rawQuery = isCliente ? '' : (document.getElementById('fin-list-search')?.value || '').trim().toLowerCase();
     const digitQuery = onlyDigits(rawQuery);
 
     const filtered = financeiroPaymentsCache.filter((item) => {
+        if (isCliente && financeiroClientProfileRecord?.id && String(item.client_id) !== String(financeiroClientProfileRecord.id)) {
+            return false;
+        }
         if (statusFilter !== 'all' && item.status !== statusFilter) return false;
         if (!rawQuery) return true;
 
@@ -2972,45 +3074,56 @@ function renderFinanceiroList() {
     });
 
     if (filtered.length === 0) {
-        listEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum lançamento financeiro encontrado para o filtro selecionado.</p>';
+        listEl.innerHTML = isCliente
+            ? '<p class="text-xs text-inkMuted">Nenhuma cobrança vinculada ao seu cadastro para o filtro selecionado.</p>'
+            : '<p class="text-xs text-inkMuted">Nenhum lançamento financeiro encontrado para o filtro selecionado.</p>';
         return;
     }
 
     const statusLabels = {
-        pendente: 'Pendente',
-        atrasado: 'Atrasado',
+        pendente: 'Não pago',
+        atrasado: 'Não pago',
         pago: 'Pago'
     };
 
     listEl.innerHTML = filtered.map((item) => {
-        const isPago = item.status === 'pago';
+        const isPago = isPaymentItemPaid(item);
         const venc = item.data_vencimento ? new Date(item.data_vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-';
         const pag = item.data_pagamento ? new Date(item.data_pagamento + 'T00:00:00').toLocaleDateString('pt-BR') : null;
+        const badgeTexto = isCliente
+            ? (isPago ? 'Pago' : 'Não pago')
+            : (statusLabels[item.status] || item.status);
 
         return `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-cardLight/85 border border-borderWarm">
                 <div class="space-y-0.5">
                     <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-bold text-oliveDark">${item.clients?.nome || 'Paciente'}</p>
+                        ${!isCliente ? `<p class="font-bold text-oliveDark">${item.clients?.nome || 'Paciente'}</p>` : `<p class="font-bold text-oliveDark">${item.descricao || 'Cobrança'}</p>`}
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isPago ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'}">
-                            ${statusLabels[item.status] || item.status}
+                            ${badgeTexto}
                         </span>
                         <span class="text-xs font-bold text-olive">${formatCurrencyBRL(item.valor)}</span>
                     </div>
-                    <p class="text-xs text-inkMain/90">${item.descricao}${item.plans?.nome ? ' • Plano: ' + item.plans.nome : ''}</p>
+                    ${!isCliente ? `<p class="text-xs text-inkMain/90">${item.descricao}${item.plans?.nome ? ' • Plano: ' + item.plans.nome : ''}</p>` : (item.plans?.nome ? `<p class="text-xs text-inkMain/90">Plano: ${item.plans.nome}</p>` : '')}
                     <p class="text-xs text-inkMuted">
-                        Vencimento: ${venc}${pag ? ' • Pago em: ' + pag : ''}${item.forma_pagamento ? ' • ' + item.forma_pagamento : ''}${item.comprovante_info ? ' • ' + item.comprovante_info : ''}
+                        Vencimento: ${venc}${pag ? ' • Pago em: ' + pag : ''}${item.forma_pagamento ? ' • ' + item.forma_pagamento : ''}${!isCliente && item.comprovante_info ? ' • ' + item.comprovante_info : ''}
                     </p>
                 </div>
                 <div class="flex items-center gap-2 self-start sm:self-center">
-                    ${!isPago ? `
-                        <button type="button" onclick="markPaymentAsPaid('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
-                            Marcar Pago
+                    ${isCliente ? (!isPago ? `
+                        <button type="button" data-pix-payment-id="${item.id}" onclick="preparePixPaymentRoute('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
+                            Gerar Pix / QR Code
                         </button>
-                    ` : ''}
-                    <button type="button" onclick="deletePaymentItem('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
-                        Excluir
-                    </button>
+                    ` : '') : `
+                        ${!isPago ? `
+                            <button type="button" onclick="markPaymentAsPaid('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-oliveSageBtn hover:bg-oliveDark text-white text-xs font-semibold transition">
+                                Marcar Pago
+                            </button>
+                        ` : ''}
+                        <button type="button" onclick="deletePaymentItem('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/70 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                            Excluir
+                        </button>
+                    `}
                 </div>
             </div>
         `;
@@ -3020,16 +3133,63 @@ function renderFinanceiroList() {
 async function loadFinanceiroData() {
     if (!supabaseClient || !currentUserProfile?.clinica_id) return;
     const cid = currentUserProfile.clinica_id;
+    const isCliente = isClientPortalUser();
 
-    const statusSelect = document.getElementById('fin-filter-status');
-    if (statusSelect && !statusSelect.value) {
-        statusSelect.value = 'pendente';
-    }
-
+    const summaryGrid = document.getElementById('fin-summary-grid');
+    const clientPortal = document.getElementById('fin-client-portal');
     const unifBox = document.getElementById('fin-plano-unificado-box');
-    if (unifBox) {
-        unifBox.classList.toggle('hidden', !isAdminOrMaster());
+    const listSearchBox = document.getElementById('fin-list-search')?.parentElement;
+    const statusSelect = document.getElementById('fin-filter-status');
+
+    if (summaryGrid) summaryGrid.classList.toggle('hidden', isCliente);
+    if (clientPortal) clientPortal.classList.toggle('hidden', !isCliente);
+    if (unifBox) unifBox.classList.toggle('hidden', isCliente || !isAdminOrMaster());
+    if (listSearchBox) listSearchBox.classList.toggle('hidden', isCliente);
+
+    if (statusSelect && !statusSelect.dataset.initializedForRole) {
+        statusSelect.value = isCliente ? 'all' : 'pendente';
+        statusSelect.dataset.initializedForRole = 'true';
     }
+
+    if (isCliente) {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        const { data: myClient } = await supabaseClient
+            .from('clients')
+            .select('*, plans(nome, modalidade)')
+            .eq('clinica_id', cid)
+            .eq('profile_id', session?.user?.id)
+            .maybeSingle();
+
+        financeiroClientProfileRecord = myClient || null;
+
+        let paymentsQuery = supabaseClient
+            .from('payments')
+            .select('id, client_id, plan_id, descricao, valor, data_vencimento, data_pagamento, forma_pagamento, status, comprovante_info, created_at, plans(nome)')
+            .eq('clinica_id', cid)
+            .order('data_vencimento', { ascending: false });
+
+        if (myClient?.id) {
+            paymentsQuery = paymentsQuery.eq('client_id', myClient.id);
+        }
+
+        const { data: pagamentos, error: errPay } = await paymentsQuery;
+        const listEl = document.getElementById('lista-financeiro');
+
+        if (errPay) {
+            if (listEl) listEl.innerHTML = `<p class="text-xs text-oliveDark">Erro ao carregar cobranças: ${errPay.message}</p>`;
+            return;
+        }
+
+        financeiroPaymentsCache = pagamentos || [];
+        financeiroClientPlanHistory = financeiroPaymentsCache.filter((p) => Boolean(p.plan_id) || /plano/i.test(String(p.descricao || '')));
+        renderClientPlanPortal();
+        updateFinanceiroSummary(financeiroPaymentsCache);
+        renderFinanceiroList();
+        return;
+    }
+
+    financeiroClientProfileRecord = null;
+    financeiroClientPlanHistory = [];
 
     const [{ data: clientes }, { data: planos }, { data: terapeutas }, { data: pagamentos, error: errPay }] = await Promise.all([
         supabaseClient
@@ -3466,7 +3626,10 @@ function resetSystemViewsState() {
         finListSug.classList.add('hidden');
     }
     const finFilterStatus = document.getElementById('fin-filter-status');
-    if (finFilterStatus) finFilterStatus.value = 'pendente';
+    if (finFilterStatus) {
+        delete finFilterStatus.dataset.initializedForRole;
+        finFilterStatus.value = isClientPortalUser() ? 'all' : 'pendente';
+    }
 
     document.getElementById('form-plano-unificado')?.reset();
     document.getElementById('unif-feedback')?.classList.add('hidden');
@@ -3481,10 +3644,9 @@ function resetSystemViewsState() {
     }
     renderStandardPatientSummaryCard('unif-patient-summary-card', null);
     document.getElementById('unif-batch-fields')?.classList.add('hidden');
-   document.getElementById('new-post-form')?.reset();
-   document.getElementById('post-feedback')?.classList.add('hidden');
+    document.getElementById('new-post-form')?.reset();
+    document.getElementById('post-feedback')?.classList.add('hidden');
 }
-
 
 /* ==========================================================================
    12. MÓDULO CLINICAS (GESTÃO DE SAAS), ACESSOS E REDEFINIÇÃO DE SENHA
