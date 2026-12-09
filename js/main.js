@@ -1819,9 +1819,6 @@ function renderAppointmentCardItem(item, isClienteRole, canManage) {
                     <p class="font-bold text-oliveDark">${dataStr} às ${horaStr}</p>
                     <p class="text-xs text-inkMuted">${getModalityLabel(mod)} • ${item.status}</p>
                 </div>
-                <button type="button" onclick="requestClientReschedule('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/80 hover:bg-petal text-oliveDark text-xs font-semibold transition self-start sm:self-center">
-                    Solicitar remarcação
-                </button>
             </div>
         `;
     }
@@ -2871,6 +2868,7 @@ function applyAgendaPermissionsForRole() {
     const batchBox = document.getElementById('ag-batch-box');
     const searchBox = document.getElementById('ag-cliente-search-box');
     const searchHint = document.getElementById('ag-patient-search-hint');
+    const clientNotice = document.getElementById('ag-client-contact-notice');
     const searchInput = document.getElementById('ag-cliente-search');
     const sugBox = document.getElementById('ag-cliente-suggestions');
     const canManage = canManageAgenda();
@@ -2878,6 +2876,7 @@ function applyAgendaPermissionsForRole() {
     if (formAgenda) formAgenda.classList.toggle('hidden', !canManage);
     if (batchBox) batchBox.classList.toggle('hidden', !canManage);
 
+    if (clientNotice) clientNotice.classList.toggle('hidden', !isCliente);
     if (searchBox) searchBox.classList.toggle('hidden', isCliente);
     if (searchHint) searchHint.classList.toggle('hidden', isCliente);
     if (isCliente) {
