@@ -1918,7 +1918,9 @@ function renderAgendaCalendarView() {
                                             <button type="button" onclick="quickRescheduleAppointment('${ap.id}', '${ap.data_hora}')" class="cursor-pointer px-1.5 py-0.5 rounded bg-blush/70 text-[10px] font-semibold text-oliveDark">Remarcar</button>
                                         </div>
                                     ` : `
-                                        <button type="button" onclick="requestClientReschedule('${ap.id}')" class="cursor-pointer px-1.5 py-0.5 rounded bg-blush/70 text-[10px] font-semibold text-oliveDark">Solicitar remarcação</button>
+                                        <button type="button" onclick="requestClientReschedule('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/80 text-oliveDark text-xs font-semibold hover:bg-petal transition">
+                                            Solicitar remarcação
+                                        </button>
                                     `}
                                 </div>
                             `;
@@ -2927,34 +2929,90 @@ function preparePixPaymentRoute(paymentId) {
         `Cobrança em aberto (${formatCurrencyBRL(pixContext.amount)}) encaminhada para geração de QR Code / Código Pix.`
     );
 }
+function hasClientAvailableSessions(client) {
+    if (!client) return false;
+    const balances = typeof getClientAllBalances === 'function'
+        ? getClientAllBalances(client)
+        : {
+            pilates: Number(client.sessoes_pilates || 0),
+            homecare: Number(client.sessoes_homecare || 0),
+            clinica: Number(client.sessoes_clinica || 0)
+        };
 
-function renderClientPlanPortal() {
+    return (
+        Number(balances.pilates || 0) > 0 ||
+        Number(balances.homecare || 0) > 0 ||
+        Number(balances.clinica || 0) > 0
+    );
+}
+
+function hasClientScheduledAppointments(appointmentsList, clientId) {
+    if (!Array.isArray(appointmentsList) || appointmentsList.length === 0) return false;
+
+    const now = new Date();
+    return appointmentsList.some((apt) => {
+        if (clientId && apt.client_id && String(apt.client_id) !== String(clientId)) {
+            return false;
+        }
+        const status = String(apt.status || '').toLowerCase();
+        if (status === 'cancelado' || status === 'cancelled' || status === 'faltou' || status === 'concluido' || status === 'realizado') {
+            return false;
+        }
+        const dtRaw = apt.data_hora || apt.data || apt.inicio;
+        if (!dtRaw) return true;
+        const dt = new Date(dtRaw);
+        return Number.isNaN(dt.getTime()) ? true : dt >= new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    });
+}
+
+function resolveClientPlanDisplayState(client, appointmentsList = []) {
+    const hasSessions = hasClientAvailableSessions(client);
+    const hasAppointments = hasClientScheduledAppointments(appointmentsList, client?.id);
+
+    if (!hasSessions && !hasAppointments) {
+        return {
+            hasActivePlan: false,
+            label: 'Sem plano contratado',
+            badge: 'Sem plano',
+            showLastPlanFromDb: false
+        };
+    }
+
+    const planName = client?.plans?.nome || (client?.plano_id ? 'Plano Vinculado' : 'Plano Ativo');
+    return {
+        hasActivePlan: true,
+        label: planName,
+        badge: hasSessions ? 'Plano Atual' : 'Agendamentos em curso',
+        showLastPlanFromDb: true
+    };
+}
+
+function renderClientPlanPortal(clientAppointments = []) {
     const currentEl = document.getElementById('fin-client-current-plan');
     const historyEl = document.getElementById('fin-client-plan-history');
     if (!currentEl || !historyEl) return;
 
     const client = financeiroClientProfileRecord;
+    const planState = resolveClientPlanDisplayState(client, clientAppointments);
     const balances = getClientAllBalances(client);
-    const currentPlanName = client?.plans?.nome || (client?.plano_id ? 'Plano Vinculado' : 'Nenhum plano ativo');
-    const currentModality = client?.plans?.modalidade
+    const currentModality = planState.showLastPlanFromDb && client?.plans?.modalidade
         ? getModalityLabel(client.plans.modalidade)
         : null;
 
     currentEl.innerHTML = `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-                <p class="font-bold text-oliveDark text-base">${currentPlanName}</p>
+                <p class="font-bold text-oliveDark text-base">${planState.label}</p>
                 <p class="text-xs text-inkMuted mt-0.5">
                     ${currentModality ? `Modalidade: ${currentModality} • ` : ''}
                     Saldos disponíveis — Pilates: <strong>${balances.pilates}</strong> • Homecare: <strong>${balances.homecare}</strong> • Clínico: <strong>${balances.clinica}</strong>
                 </p>
             </div>
-            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${client?.plano_id ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'} self-start sm:self-center">
-                ${client?.plano_id ? 'Plano Atual' : 'Sem Plano'}
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${planState.hasActivePlan ? 'bg-olive/15 text-oliveDark' : 'bg-blush/80 text-oliveDark'} self-start sm:self-center">
+                ${planState.badge}
             </span>
         </div>
     `;
-
     if (!financeiroClientPlanHistory || financeiroClientPlanHistory.length === 0) {
         historyEl.innerHTML = '<p class="text-xs text-inkMuted">Nenhum histórico de planos registrado para a sua conta.</p>';
         return;
