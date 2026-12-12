@@ -1837,15 +1837,11 @@ function renderAppointmentCardItem(item, isClienteRole, canManage) {
                 </p>
             </div>
             ${canManage ? `
-                <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
-                    <button type="button" onclick="quickRescheduleAppointment('${item.id}', '${item.data_hora}')" class="cursor-pointer px-2.5 py-1.5 rounded-xl bg-paper hover:bg-blush/70 border border-borderWarm text-xs font-semibold text-oliveDark transition">
-                        Remarcar
-                    </button>
+                <div class="flex items-center gap-2 self-start sm:self-center">
                     <select onchange="updateAppointmentStatus('${item.id}', '${item.client_id || ''}', this.value, '${mod}')" class="px-2.5 py-1.5 rounded-xl bg-paper border border-borderWarm text-xs font-semibold text-oliveDark">
-                        <option value="agendado" ${item.status === 'agendado' ? 'selected' : ''}>Agendado</option>
-                        <option value="remarcado" ${item.status === 'remarcado' ? 'selected' : ''}>Remarcado</option>
-                        <option value="falta_sem_aviso" ${item.status === 'falta_sem_aviso' ? 'selected' : ''}>Falta sem aviso</option>
-                        <option value="realizado" ${item.status === 'realizado' ? 'selected' : ''}>Realizado</option>
+                        <option value="" disabled selected>Agendado</option>
+                        <option value="remarcado">Remarcado</option>
+                        <option value="falta_sem_aviso">Falta sem aviso</option>
                     </select>
                 </div>
             ` : ''}
@@ -1868,7 +1864,8 @@ function renderAgendaCalendarView() {
     const filtroMod = document.getElementById('ag-filtro-modalidade')?.value;
     const modAtiva = (filtroMod && filtroMod !== 'todas') ? normalizeModality(filtroMod) : null;
 
-    const filteredItems = (agendaItemsCache || [])
+   const filteredItems = (agendaItemsCache || [])
+        .filter((item) => String(item.status || 'agendado').toLowerCase() === 'agendado')
         .filter((item) => (!modAtiva || normalizeModality(item.modalidade) === modAtiva))
         .sort((a, b) => new Date(a.data_hora) - new Date(b.data_hora));
 
@@ -1910,20 +1907,11 @@ function renderAgendaCalendarView() {
                         ${dayApps.length ? dayApps.map((ap) => {
                             const h = new Date(ap.data_hora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
                             return `
-                                <div class="p-2 rounded-xl bg-paper border border-borderWarm/80 text-[11px] space-y-1">
+                                 <div class="p-2 rounded-xl bg-paper border border-borderWarm/80 text-[11px] space-y-1">
                                     <p class="font-bold text-oliveDark">${h} • ${getModalityLabel(ap.modalidade)}</p>
                                     ${!isClienteRole ? `<p class="text-inkMain truncate">${ap.clients?.nome || 'Cliente'}</p>` : ''}
-                                    ${canManage ? `
-                                        <div class="flex gap-1 pt-0.5">
-                                            <button type="button" onclick="quickRescheduleAppointment('${ap.id}', '${ap.data_hora}')" class="cursor-pointer px-1.5 py-0.5 rounded bg-blush/70 text-[10px] font-semibold text-oliveDark">Remarcar</button>
-                                        </div>
-                                    ` : `
-                                        <button type="button" onclick="requestClientReschedule('${item.id}')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-blush/80 text-oliveDark text-xs font-semibold hover:bg-petal transition">
-                                            Solicitar remarcação
-                                        </button>
-                                    `}
                                 </div>
-                            `;
+                                `;
                         }).join('') : '<p class="text-[11px] text-inkMuted">Livre</p>'}
                     </div>
                 </div>
